@@ -1099,6 +1099,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       {otpChallenge ? (
                         <VerificationCodeOtp
                           challenge={otpChallenge}
+                          darkMode={darkMode}
                           onVerifyCode={async (code) => {
                             await verifyUfscOtpCode(otpChallenge.email, code);
                           }}
@@ -1215,68 +1216,20 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                           </div>
                         </header>
 
-                        {/* STEP 4: INTERACTIVE WELCOMEBACK TRIO + GOV.BR + @UFSC.BR OTP */}
-                        {step === 4 && (
-                          <StepSlide
-                            key={otpChallenge ? 'step-4-otp' : 'step-4'}
-                            direction={direction}
-                            variants={stepVariants}
-                            transition={stepTransition}
+                        {/* Centered crisp typography, masked session pill, and primary Apple pill CTA */}
+                        <main className="relative z-20 px-6 pt-6 pb-4 flex flex-col items-center text-center">
+                          <h1
+                            className={`text-[32px] sm:text-[36px] font-semibold tracking-[-0.03em] leading-[1.08] ${darkMode ? 'text-[#E5E4E2]' : 'text-[#454954]'
+                              }`}
                           >
-                            {otpChallenge ? (
-                              <VerificationCodeOtp
-                                challenge={otpChallenge}
-                                darkMode={darkMode}
-                                onVerifyCode={async (code) => {
-                                  await verifyUfscOtpCode(otpChallenge.email, code);
-                                }}
-                                onResendCode={async () => {
-                                  const refreshed = await sendUfscOtpCode(otpChallenge.email);
-                                  setOtpChallenge(refreshed);
-                                  return refreshed;
-                                }}
-                                onBack={() => setOtpChallenge(null)}
-                                onVerified={() => {
-                                  setOtpChallenge(null);
-                                  setDirection(1);
-                                  setStep(5);
-                                }}
-                              />
-                            ) : (
-                              <InteractiveCrewSignUp
-                                name={name}
-                                onNameChange={(val) => {
-                                  setName(val);
-                                  if (error) setError(null);
-                                }}
-                                ufscEmail={ufscEmail}
-                                onUfscEmailChange={(val) => {
-                                  setUfscEmail(val);
-                                  if (error) setError(null);
-                                }}
-                                affiliation={affiliation}
-                                onAffiliationChange={(val) => {
-                                  setAffiliation(val);
-                                  if (error) setError(null);
-                                }}
-                                cpf={cpf}
-                                onCpfChange={(val) => {
-                                  setCpf(val);
-                                  if (error) setError(null);
-                                }}
-                                error={error}
-                                errorShakeKey={errorShakeKey}
-                                isVerifying={isVerifying}
-                                checklistStep={checklistStep}
-                                corridorLabel={corridorLabel}
-                                darkMode={darkMode}
-                                onAutofillDemo={handleAutofillDemo}
-                                onSubmit={handleGovBrSubmit}
-                                onBack={() => goToStep(3)}
-                              />
-                            )}
-                          </StepSlide>
-                        )}
+                            Tudo pronto, {firstName}!
+                          </h1>
+                          <p
+                            className={`mt-2.5 text-sm leading-relaxed max-w-[295px] ${darkMode ? 'text-[#9BB0C1]' : 'text-[#64748B]'
+                              }`}
+                          >
+                            Seu trajeto iluminado pela UFSC Trindade está pronto para hoje.
+                          </p>
 
                         {pendingSession && (
                           <div
