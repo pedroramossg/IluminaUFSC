@@ -254,62 +254,9 @@ export const FocusFlightIntro: React.FC<FocusFlightIntroProps> = ({
                 }`}
               >
                 {beat.id === 0 && (
-                  <div className="relative">
-                    {isActive && (
-                      <motion.div
-                        aria-hidden="true"
-                        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0.01 }
-                            : { duration: 0.75, ease: APPLE_EASE }
-                        }
-                        className="pointer-events-none -z-10 absolute -top-16 -left-10 w-64 h-64 rounded-full blur-2xl"
-                        style={{
-                          background: darkMode
-                            ? 'radial-gradient(circle, rgba(94, 194, 243, 0.22) 0%, rgba(129, 168, 248, 0.08) 48%, transparent 74%)'
-                            : 'radial-gradient(circle, rgba(37, 99, 235, 0.14) 0%, rgba(94, 194, 243, 0.09) 48%, transparent 74%)',
-                        }}
-                      />
-                    )}
-
-                    {isActive && (
-                      <motion.div
-                        initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0.01 }
-                            : { duration: 0.45, ease: APPLE_EASE }
-                        }
-                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold mb-4 border ${
-                          darkMode
-                            ? 'bg-white/10 border-white/15 text-[#87D7FA]'
-                            : 'bg-[#EFF6FF] border-[#DBEAFE] text-[#2563EB]'
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="w-2 h-2 rounded-full bg-[#10B981] motion-safe:animate-pulse"
-                        />
-                        <span>UFSC • Campus Trindade</span>
-                      </motion.div>
-                    )}
-
+                  <div>
                     {isActive ? (
-                      <motion.h1
-                        initial={
-                          prefersReducedMotion
-                            ? false
-                            : { opacity: 0, y: 20, filter: 'blur(6px)' }
-                        }
-                        animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0.01 }
-                            : { duration: 0.52, delay: 0.08, ease: APPLE_EASE }
-                        }
+                      <h1
                         className={`text-[34px] sm:text-[40px] leading-[1.1] font-bold tracking-[-0.03em] ${luminousTextClass}`}
                         style={
                           darkMode
@@ -317,32 +264,77 @@ export const FocusFlightIntro: React.FC<FocusFlightIntroProps> = ({
                             : undefined
                         }
                       >
-                        {beat.kicker}
-                      </motion.h1>
+                        <span className="sr-only">{beat.kicker}</span>
+                        <span aria-hidden="true">
+                          {beat.kicker.split(' ').map((word, wordIdx, arr) => (
+                            <React.Fragment key={`${word}-${wordIdx}`}>
+                              <motion.span
+                                initial={
+                                  prefersReducedMotion
+                                    ? false
+                                    : { opacity: 0, filter: 'blur(10px)', y: 8 }
+                                }
+                                animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
+                                transition={
+                                  prefersReducedMotion
+                                    ? { duration: 0.01 }
+                                    : {
+                                        duration: 0.58,
+                                        delay: 0.08 + wordIdx * 0.08,
+                                        ease: APPLE_EASE,
+                                      }
+                                }
+                                className="inline-block"
+                              >
+                                {word}
+                              </motion.span>
+                              {wordIdx < arr.length - 1 ? ' ' : ''}
+                            </React.Fragment>
+                          ))}
+                        </span>
+                      </h1>
                     ) : (
                       <p className={`text-[28px] sm:text-[32px] leading-[1.12] font-bold tracking-[-0.03em] ${luminousTextClass}`}>
                         {beat.kicker}
                       </p>
                     )}
                     {beat.body && (
-                      <motion.p
-                        initial={
-                          prefersReducedMotion
-                            ? false
-                            : isActive
-                              ? { opacity: 0, y: 16 }
-                              : false
-                        }
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0.01 }
-                            : { duration: 0.5, delay: 0.18, ease: APPLE_EASE }
-                        }
-                        className={`mt-3.5 text-[19px] sm:text-[21px] leading-[1.42] font-normal tracking-[-0.014em] max-w-[34ch] ${bodyClass}`}
-                      >
-                        {beat.body}
-                      </motion.p>
+                      <p className={`mt-3.5 text-[19px] sm:text-[21px] leading-[1.42] font-normal tracking-[-0.014em] max-w-[34ch] ${bodyClass}`}>
+                        {isActive ? (
+                          <>
+                            <span className="sr-only">{beat.body}</span>
+                            <span aria-hidden="true">
+                              {beat.body.split(' ').map((word, wordIdx, arr) => (
+                                <React.Fragment key={`${word}-${wordIdx}`}>
+                                  <motion.span
+                                    initial={
+                                      prefersReducedMotion
+                                        ? false
+                                        : { opacity: 0, filter: 'blur(8px)', y: 6 }
+                                    }
+                                    animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
+                                    transition={
+                                      prefersReducedMotion
+                                        ? { duration: 0.01 }
+                                        : {
+                                            duration: 0.52,
+                                            delay: 0.26 + wordIdx * 0.038,
+                                            ease: APPLE_EASE,
+                                          }
+                                    }
+                                    className="inline-block"
+                                  >
+                                    {word}
+                                  </motion.span>
+                                  {wordIdx < arr.length - 1 ? ' ' : ''}
+                                </React.Fragment>
+                              ))}
+                            </span>
+                          </>
+                        ) : (
+                          beat.body
+                        )}
+                      </p>
                     )}
                   </div>
                 )}
