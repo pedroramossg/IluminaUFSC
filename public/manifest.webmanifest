@@ -1,7 +1,7 @@
 {
-  "name": "RuaEscura — UFSC Trindade",
-  "short_name": "RuaEscura",
-  "description": "Caminhe pela UFSC no claro. Rotas iluminadas em tempo real, postes monitorados e grupos seguros na Trindade.",
+  "name": "Ilumina UFSC — Campus Trindade",
+  "short_name": "Ilumina UFSC",
+  "description": "Conectando pessoas para trajetos mais seguros na UFSC Trindade. Rotas iluminadas em tempo real, postes monitorados e grupos verificados.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

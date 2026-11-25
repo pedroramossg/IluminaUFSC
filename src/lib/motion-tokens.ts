@@ -1,4 +1,4 @@
-/** Motion presets shared across UIArc surfaces and RuaEscura transitions. */
+/** Motion presets shared across UIArc surfaces and Ilumina UFSC transitions. */
 export const motionTokens = {
   /** Interface motion stays under 300ms; exits are quicker than entries. `considered` is for the rare larger reveal. */
   duration: { instant: 0.1, fast: 0.15, exit: 0.14, standard: 0.2, considered: 0.36 },

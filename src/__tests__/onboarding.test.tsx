@@ -256,7 +256,7 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
 
       // Beat 0: Welcome
       expect(screen.getByRole('heading', { name: /Seja bem-vindo!/i })).toBeInTheDocument();
-      expect(screen.getByText(/Te apresentamos o Rua Escura/i)).toBeInTheDocument();
+      expect(screen.getByText(/Te apresentamos o Ilumina UFSC/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Já tenho conta Gov\.br/i })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /^Olá!$/i }));
 
@@ -279,7 +279,7 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
       fireEvent.click(screen.getByRole('button', { name: /^Sim$/i }));
 
       // Beat 3: Solution
-      expect(screen.getByRole('heading', { name: /Rua Escura\./i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Ilumina UFSC\./i })).toBeInTheDocument();
       expect(screen.getByText(/Rotas iluminadas em tempo real/i)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Qual é a chave\?/i }));
 

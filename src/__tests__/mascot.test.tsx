@@ -45,7 +45,7 @@ describe('DropletMascot', () => {
     expect(DROPLET_ALL_STATES).toEqual(EXPECTED_STATES);
   });
 
-  it('defaults to droplet shape ("goutte") and "heureux" expression with hole-masked eyes and RuaEscura palette', () => {
+  it('defaults to droplet shape ("goutte") and "heureux" expression with hole-masked eyes and Ilumina UFSC palette', () => {
     render(<DropletMascot frozenAt={POSES.idle} />);
 
     const svg = screen.getByRole('img');
@@ -86,7 +86,7 @@ describe('DropletMascot', () => {
     expect(inkRect).toHaveAttribute('fill', '#2563EB');
   });
 
-  it('supports custom RuaEscura palette overrides including inkColor, paperColor, and notifColor', () => {
+  it('supports custom Ilumina UFSC palette overrides including inkColor, paperColor, and notifColor', () => {
     render(
       <DropletMascot
         state="notify"

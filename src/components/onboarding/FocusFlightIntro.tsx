@@ -27,7 +27,7 @@ const INTRO_BEATS: readonly IntroBeat[] = [
   {
     id: 0,
     kicker: 'Seja bem-vindo!',
-    body: 'Te apresentamos o Rua Escura. Sua caminhada mais segura pela UFSC começa aqui.',
+    body: 'Te apresentamos o Ilumina UFSC. Conectando pessoas para trajetos mais seguros pela universidade.',
     bodyEmphasis: 'muted',
   },
   {
@@ -45,7 +45,7 @@ const INTRO_BEATS: readonly IntroBeat[] = [
   {
     id: 3,
     kicker: 'Existe uma solução:',
-    highlight: 'Rua Escura.',
+    highlight: 'Ilumina UFSC.',
     highlightTone: 'luminous',
     body: 'Rotas iluminadas em tempo real, postes monitorados pela comunidade e caminhada em grupo pela UFSC Trindade.',
     bodyEmphasis: 'muted',
@@ -122,7 +122,7 @@ export const FocusFlightIntro: React.FC<FocusFlightIntroProps> = ({
 
   return (
     <section
-      aria-label="Introdução Rua Escura"
+      aria-label="Introdução Ilumina UFSC"
       className={`relative flex flex-col justify-between w-full min-h-[100dvh] overflow-hidden select-none transition-colors duration-300 ${
         darkMode ? 'bg-[#0A0A0A] text-white' : 'bg-[#FFFFFF] text-[#0F172A]'
       }`}

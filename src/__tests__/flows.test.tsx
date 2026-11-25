@@ -370,7 +370,7 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
       expect(
         await screen.findByRole('heading', { name: /Seja bem-vindo!/i })
       ).toBeInTheDocument();
-      expect(screen.getByText(/Te apresentamos o Rua Escura/i)).toBeInTheDocument();
+      expect(screen.getByText(/Te apresentamos o Ilumina UFSC/i)).toBeInTheDocument();
       expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     });
 

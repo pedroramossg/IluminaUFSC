@@ -92,7 +92,7 @@ function renderDot(
 }
 
 /**
- * Pure SVG mascot driven by the MIT bloub procedural engine, defaulting to RuaEscura's
+ * Pure SVG mascot driven by the MIT bloub procedural engine, defaulting to Ilumina UFSC's
  * droplet silhouette ('goutte'), friendly expression ('heureux'), and campus palette.
  */
 export const DropletMascot: React.FC<DropletMascotProps> = ({
@@ -107,7 +107,7 @@ export const DropletMascot: React.FC<DropletMascotProps> = ({
   interactive = false,
   tremble = false,
   frozenAt,
-  ariaLabel = 'Mascote RuaEscura',
+  ariaLabel = 'Mascote Ilumina UFSC',
   className = '',
   onStateCycle,
   onTap,
@@ -382,7 +382,7 @@ export const DropletMascot: React.FC<DropletMascotProps> = ({
         <g>{frame.dots.map((dot, i) => renderDot(dot, `pf${i}`, inkColor, paperColor))}</g>
       )}
 
-      {/* Notification dot in RuaEscura accent color */}
+      {/* Notification dot in Ilumina UFSC accent color */}
       {frame.notif && (
         <circle cx={frame.notif.x} cy={frame.notif.y} r={frame.notif.r} fill={notifColor} />
       )}

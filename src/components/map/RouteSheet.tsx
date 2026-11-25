@@ -1026,7 +1026,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                       ? 2
                       : 1;
                   const inviteLines = [
-                    `RuaEscura UFSC • ${title}`,
+                    `Ilumina UFSC • ${title}`,
                     `Trajeto: ${compOrigin} → ${compDest} às ${comp.departureTime}`,
                     compMeta.meetingPoint ? `Encontro: ${compMeta.meetingPoint}` : null,
                     compMeta.womenOnly ? 'Grupo feminino verificado' : null,

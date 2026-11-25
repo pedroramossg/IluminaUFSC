@@ -22,7 +22,7 @@ import { motionTokens } from '../../lib/motion-tokens';
 import styles from './arc-bottom-sheet.module.css';
 
 /**
- * UIArc Bottom Sheet ported for RuaEscura:
+ * UIArc Bottom Sheet ported for Ilumina UFSC:
  * Rises from the bottom edge and rests at one or more height detents, following pointer/touch drag with spring physics.
  */
 export interface ArcBottomSheetProps {

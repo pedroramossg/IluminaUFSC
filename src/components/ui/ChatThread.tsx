@@ -363,7 +363,7 @@ const ChatComposer = forwardRef<
 });
 
 /**
- * UIArc ChatThread ported cleanly for RuaEscura group & peer walking coordination:
+ * UIArc ChatThread ported cleanly for Ilumina UFSC group & peer walking coordination:
  * - Grouped bubbles with continuous author attribution & avatar faces
  * - Smooth animated message arrival, read receipts, emoji reaction picker & live typing dots
  */

@@ -1192,7 +1192,7 @@ export const ExploreTab: React.FC<ExploreTabProps> = ({
                       Instalar no celular (PWA)
                     </h3>
                     <p className="text-xs sm:text-sm text-[var(--label-secondary)] mt-0.5">
-                      Use o RuaEscura em tela cheia como aplicativo no iPhone ou Android.
+                      Use o Ilumina UFSC em tela cheia como aplicativo no celular ou computador.
                     </p>
                   </div>
                   <button

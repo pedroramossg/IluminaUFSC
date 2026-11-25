@@ -1,8 +1,8 @@
 <div align="center">
   <img src="src/assets/ufsc-logo.webp" alt="Universidade Federal de Santa Catarina (UFSC)" width="88" />
-  <h1>RuaEscura — UFSC Campus Trindade</h1>
+  <h1>Ilumina UFSC — Campus Trindade</h1>
   <p>
-    <strong>Caminhe pela UFSC no claro.</strong><br />
+    <strong>Conectando pessoas para trajetos mais seguros.</strong><br />
     Navegação noturna inteligente por corredores iluminados, monitoramento colaborativo de postes via QR Code e grupos de caminhada verificados no Campus Trindade.
   </p>
   <p>
@@ -21,9 +21,9 @@
 
 Estudantes e servidores da **UFSC (Campus Trindade — Florianópolis)** frequentemente evitam usar a universidade à noite — deixando de aproveitar espaços como a **Biblioteca Universitária (BU)**, o **Restaurante Universitário (RU)**, o **Centro de Cultura e Eventos** e o **Centro de Desportos (CDS)** — por insegurança nos deslocamentos noturnos causada por iluminação insuficiente, postes depredados pós-festas e sensação de isolamento ao caminhar.
 
-O **RuaEscura** traduz integralmente os 9 blocos do Canvas de produto em uma experiência mobile-first e instalável (PWA):
+O **Ilumina UFSC** traduz integralmente os 9 blocos do Canvas de produto em uma experiência mobile-first e instalável (PWA):
 
-| Bloco do Canvas | Como o RuaEscura resolve no aplicativo |
+| Bloco do Canvas | Como o Ilumina UFSC resolve no aplicativo |
 | --- | --- |
 | **Problema & Causas** | Roteamento em grafo pondera iluminação real dos corredores, postes em alerta e ocorrências comunitárias — evitando atalhos escuros automaticamente. |
 | **Setores mais afetados** | Mapeamento real das rotas críticas da Trindade: **Túnel do EQA**, **CDS → BU**, **Saída pela Elase**, **CFH ↔ DCE**, **Entorno do CFM**, **Bosque** e **Colégio de Aplicação** (19 locais e 12 postes monitorados). |
@@ -73,7 +73,7 @@ flowchart LR
 ```text
 ├── index.html                          # CSP estrita, viewport-fit e metadados PWA/iOS
 ├── public/
-│   ├── manifest.webmanifest            # Manifesto instalável do PWA RuaEscura
+│   ├── manifest.webmanifest            # Manifesto instalável do PWA Ilumina UFSC
 │   ├── sw.js                           # Service Worker same-origin para shell offline
 │   └── icons/                          # Ícones SVG do PWA (192x192 e 512x512)
 └── src/

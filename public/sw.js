@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rua-escura-shell-v1';
+const CACHE_NAME = 'ilumina-ufsc-shell-v1';
 const APP_SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.svg'];
 
 self.addEventListener('install', (event) => {

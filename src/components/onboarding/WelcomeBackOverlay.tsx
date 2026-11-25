@@ -111,8 +111,8 @@ export const WelcomeBackOverlay: React.FC<WelcomeBackOverlayProps> = ({
 
         <div
           role="img"
-          aria-label={`UFSC • RuaEscura • Turno ${timeSlot}`}
-          title={`UFSC • RuaEscura • ${timeSlot}`}
+          aria-label={`UFSC • Ilumina UFSC • Turno ${timeSlot}`}
+          title={`UFSC • Ilumina UFSC • ${timeSlot}`}
           className="flex items-center justify-center px-2 py-1"
         >
           <img
