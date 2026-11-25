@@ -3,11 +3,17 @@ import { AnimatePresence, motion } from 'motion/react';
 import { CampusStoreProvider, useCampusStore } from './hooks/useCampusStore';
 import { useHaptics } from './hooks/useHaptics';
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion';
+import { usePwaStandalone } from './hooks/usePwaStandalone';
 import { FloatingTabBar, TabId } from './components/ui/FloatingTabBar';
 import { TabSkeleton } from './components/ui/Skeleton';
 import { initPerfObservers } from './utils/perfMonitor';
 import type { PersistedCampusState } from './types/campus';
 
+const PwaInstallGateScreen = lazy(() =>
+  import('./components/onboarding/PwaInstallGateScreen').then((m) => ({
+    default: m.PwaInstallGateScreen,
+  }))
+);
 const OnboardingFlow = lazy(() =>
   import('./components/onboarding/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow }))
 );
@@ -34,12 +40,14 @@ const ProfileSheet = lazy(() =>
 
 export interface AppProps {
   initialState?: PersistedCampusState;
+  /** Overrides PWA standalone detection in tests/demos; omit in production. */
+  forcePwaMode?: boolean;
 }
 
 /**
  * Inner reactive application shell consuming CampusStoreProvider.
  */
-export function AppShell() {
+export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
   const {
     onboardingCompleted,
     isNightMap,
@@ -50,6 +58,13 @@ export function AppShell() {
     timeSlot,
     userSession,
   } = useCampusStore();
+
+  const {
+    isStandalone,
+    canInstallNative,
+    promptInstall,
+    recheckStandalone,
+  } = usePwaStandalone(forcePwaMode);
 
   const haptics = useHaptics();
   const [activeTab, setActiveTab] = useState<TabId>('explorar');
@@ -110,6 +125,22 @@ export function AppShell() {
     return activeReports + burnedPosts;
   }, [reports, posts]);
 
+  if (!isStandalone) {
+    return (
+      <main className="min-h-screen bg-[var(--bg-grouped)] text-[var(--label-primary)]">
+        <Suspense fallback={<TabSkeleton label="Preparando guia de instalação..." />}>
+          <PwaInstallGateScreen
+            dark={darkMode}
+            canInstallNative={canInstallNative}
+            onNativeInstall={promptInstall}
+            onRecheck={recheckStandalone}
+            onNotify={notify}
+          />
+        </Suspense>
+      </main>
+    );
+  }
+
   if (!onboardingCompleted) {
     return (
       <main className="min-h-screen bg-[var(--bg-grouped)] text-[var(--label-primary)]">
@@ -117,7 +148,7 @@ export function AppShell() {
           <OnboardingFlow
             onComplete={() => {
               setShowWelcomeBack(false);
-              notify('Bem-vindo ao RuaEscura UFSC Trindade.');
+              notify('Bem-vindo ao Ilumina UFSC — Campus Trindade.');
             }}
           />
         </Suspense>
@@ -280,12 +311,12 @@ export function AppShell() {
 }
 
 /**
- * Root RuaEscura application shell wrapped in CampusStoreProvider.
+ * Root Ilumina UFSC application shell wrapped in CampusStoreProvider.
  */
-export function App({ initialState }: AppProps) {
+export function App({ initialState, forcePwaMode }: AppProps) {
   return (
     <CampusStoreProvider initialState={initialState}>
-      <AppShell />
+      <AppShell forcePwaMode={forcePwaMode} />
     </CampusStoreProvider>
   );
 }

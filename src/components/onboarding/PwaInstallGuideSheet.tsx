@@ -5,20 +5,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Monitor,
   MoreVertical,
   PlusSquare,
   Share,
   Smartphone,
 } from 'lucide-react';
+import {
+  detectPwaStandalone,
+  type BeforeInstallPromptEvent,
+  type DevicePlatform,
+} from '../../hooks/usePwaStandalone';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { ArcBottomSheet } from '../ui/ArcBottomSheet';
 
-type PlatformKind = 'ios' | 'android';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
+type PlatformKind = DevicePlatform;
 
 interface TutorialStep {
   badge: string;
@@ -47,10 +48,10 @@ const IOS_STEPS: readonly TutorialStep[] = [
   },
   {
     badge: 'Passo 3 de 3',
-    title: 'Confirme e use em tela cheia na UFSC',
+    title: 'Confirme e abra pelo ícone instalado',
     description:
-      'Toque em "Adicionar" no topo direito. O RuaEscura abre como app nativo, com acesso rápido à noite.',
-    actionHint: 'RuaEscura instalado na Home ✓',
+      'Toque em "Adicionar" no topo direito e abra o Ilumina UFSC pela Tela de Início para rodar em tela cheia.',
+    actionHint: 'Ilumina UFSC instalado na Home ✓',
     Icon: CheckCircle2,
   },
 ];
@@ -76,15 +77,48 @@ const ANDROID_STEPS: readonly TutorialStep[] = [
     badge: 'Passo 3 de 3',
     title: 'Pronto na sua tela inicial!',
     description:
-      'O ícone do RuaEscura aparece junto aos seus apps, com cache offline e rotas em 1 toque.',
-    actionHint: 'RuaEscura pronto no Android ✓',
+      'O ícone do Ilumina UFSC aparece junto aos seus apps. Abra por ele para iniciar em 1 toque.',
+    actionHint: 'Ilumina UFSC pronto no Android ✓',
     Icon: CheckCircle2,
   },
 ];
 
+const DESKTOP_STEPS: readonly TutorialStep[] = [
+  {
+    badge: 'Passo 1 de 3',
+    title: 'Clique em Instalar na barra de endereços',
+    description:
+      'No Google Chrome ou Microsoft Edge no computador, clique no ícone de instalação (tela com seta) no canto direito da URL.',
+    actionHint: 'Barra de endereços → Instalar app',
+    Icon: Monitor,
+  },
+  {
+    badge: 'Passo 2 de 3',
+    title: 'Confirme "Instalar Ilumina UFSC"',
+    description:
+      'Confirme a instalação para abrir o Ilumina UFSC em janela dedicada de aplicativo, sem abas de navegador.',
+    actionHint: 'Confirmar instalação do app',
+    Icon: Download,
+  },
+  {
+    badge: 'Passo 3 de 3',
+    title: 'Abra pela janela instalada',
+    description:
+      'Após instalar, a janela do Ilumina UFSC abre automaticamente com acesso rápido ao mapa iluminado da UFSC.',
+    actionHint: 'Ilumina UFSC pronto no computador ✓',
+    Icon: CheckCircle2,
+  },
+];
+
+const STEPS_BY_PLATFORM: Record<PlatformKind, readonly TutorialStep[]> = {
+  ios: IOS_STEPS,
+  android: ANDROID_STEPS,
+  desktop: DESKTOP_STEPS,
+};
+
 const APPLE_EASE = [0.23, 1, 0.32, 1] as const;
 
-function detectDefaultPlatform(): PlatformKind {
+function detectMobileDefaultPlatform(): PlatformKind {
   if (typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)) {
     return 'android';
   }
@@ -93,30 +127,37 @@ function detectDefaultPlatform(): PlatformKind {
 
 export interface PwaInstallTutorialBodyProps {
   dark?: boolean;
+  defaultPlatform?: PlatformKind;
   onBack?: () => void;
   onNotify?: (message: string) => void;
+  canInstallNative?: boolean;
+  onNativeInstall?: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
+  hideStandaloneBanner?: boolean;
 }
 
 /**
- * Interactive animated step-by-step onboarding guide teaching iOS & Android PWA installation.
+ * Interactive animated step-by-step onboarding guide teaching iOS, Android & Desktop PWA installation.
  */
 export const PwaInstallTutorialBody: React.FC<PwaInstallTutorialBodyProps> = ({
   dark = false,
+  defaultPlatform,
   onBack,
   onNotify,
+  canInstallNative: controlledCanInstallNative,
+  onNativeInstall,
+  hideStandaloneBanner = false,
 }) => {
   const prefersReducedMotion = usePrefersReducedMotion();
-  const [platform, setPlatform] = useState<PlatformKind>(() => detectDefaultPlatform());
+  const [platform, setPlatform] = useState<PlatformKind>(
+    () => defaultPlatform ?? detectMobileDefaultPlatform()
+  );
   const [stepIdx, setStepIdx] = useState(0);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const standalone =
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      Boolean((navigator as unknown as { standalone?: boolean }).standalone);
-    setIsStandalone(Boolean(standalone));
+    if (typeof window === 'undefined' || controlledCanInstallNative !== undefined) return;
+    setIsStandalone(detectPwaStandalone());
 
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -125,18 +166,29 @@ export const PwaInstallTutorialBody: React.FC<PwaInstallTutorialBodyProps> = ({
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-  }, []);
+  }, [controlledCanInstallNative]);
 
-  const steps = platform === 'ios' ? IOS_STEPS : ANDROID_STEPS;
+  const steps = STEPS_BY_PLATFORM[platform];
   const currentStep = steps[stepIdx] ?? steps[0]!;
   const StepIcon = currentStep.Icon;
 
+  const showNativeInstall =
+    controlledCanInstallNative !== undefined ? controlledCanInstallNative : Boolean(deferredPrompt);
+
   const handleNativePromptInstall = async () => {
+    if (onNativeInstall) {
+      const outcome = await onNativeInstall();
+      if (outcome === 'accepted') {
+        onNotify?.('Ilumina UFSC instalado como aplicativo!');
+        setStepIdx(2);
+      }
+      return;
+    }
     if (!deferredPrompt) return;
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
-      onNotify?.('RuaEscura instalado como aplicativo!');
+      onNotify?.('Ilumina UFSC instalado como aplicativo!');
       setStepIdx(2);
     }
     setDeferredPrompt(null);
@@ -155,16 +207,17 @@ export const PwaInstallTutorialBody: React.FC<PwaInstallTutorialBodyProps> = ({
         </button>
       )}
 
-      {/* Platform Switcher: iPhone (Safari) | Android (Chrome) */}
+      {/* Platform Switcher: iPhone | Android | Computador */}
       <div
         role="group"
-        aria-label="Selecionar sistema do celular"
-        className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--bg-fill-secondary)] border border-[var(--separator)]"
+        aria-label="Selecionar sistema para instalar o Ilumina UFSC"
+        className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[var(--bg-fill-secondary)] border border-[var(--separator)]"
       >
         {(
           [
-            { id: 'ios', label: 'iPhone (Safari)' },
-            { id: 'android', label: 'Android (Chrome)' },
+            { id: 'ios', label: 'iPhone', ariaLabel: 'iPhone (Safari)' },
+            { id: 'android', label: 'Android', ariaLabel: 'Android (Chrome)' },
+            { id: 'desktop', label: 'Computador', ariaLabel: 'Computador (Navegador)' },
           ] as const
         ).map((item) => {
           const active = platform === item.id;
@@ -172,6 +225,7 @@ export const PwaInstallTutorialBody: React.FC<PwaInstallTutorialBodyProps> = ({
             <button
               key={item.id}
               type="button"
+              aria-label={item.ariaLabel}
               aria-pressed={active}
               onClick={() => {
                 setPlatform(item.id);
@@ -274,7 +328,7 @@ export const PwaInstallTutorialBody: React.FC<PwaInstallTutorialBodyProps> = ({
       </div>
 
       {/* Native Android/Chrome 1-tap Prompt Button when available */}
-      {deferredPrompt && (
+      {showNativeInstall && (
         <button
           type="button"
           onClick={() => void handleNativePromptInstall()}
@@ -285,9 +339,9 @@ export const PwaInstallTutorialBody: React.FC<PwaInstallTutorialBodyProps> = ({
         </button>
       )}
 
-      {isStandalone && (
+      {!hideStandaloneBanner && isStandalone && (
         <p className="text-xs font-medium text-center text-[#10B981]">
-          Você já está usando o RuaEscura instalado como app!
+          Você já está usando o Ilumina UFSC instalado como app!
         </p>
       )}
 
@@ -355,7 +409,7 @@ export const PwaInstallGuideSheet: React.FC<PwaInstallGuideSheetProps> = ({
       detents={[0.84, 0.94]}
       initialDetent={0}
       title="Instalar app no celular"
-      description="Adicione o RuaEscura à tela inicial (PWA)"
+      description="Adicione o Ilumina UFSC à tela inicial (PWA)"
       closeLabel="Fechar tutorial PWA"
     >
       <PwaInstallTutorialBody dark={dark} onNotify={onNotify} />
