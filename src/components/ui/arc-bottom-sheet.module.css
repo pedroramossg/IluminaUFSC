@@ -74,7 +74,7 @@
   height: calc(var(--sheet-max) * 100dvh + var(--sheet-extension));
   margin-inline: auto;
   overflow: hidden;
-  padding-bottom: calc(var(--sheet-extension) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--sheet-extension) + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   border: 1px solid var(--border);
   border-bottom: 0;
   border-radius: var(--radius-surface) var(--radius-surface) 0 0;

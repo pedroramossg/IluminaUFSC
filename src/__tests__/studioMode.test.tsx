@@ -77,7 +77,11 @@ describe('iPhone Studio Recording Mode', () => {
       render(<StudioIphoneStage />);
 
       expect(screen.getByText('9:41')).toBeInTheDocument();
+      const statusBar = screen.getByLabelText('Barra de status do iPhone');
+      expect(statusBar).toHaveStyle({ backgroundColor: 'rgba(0, 0, 0, 0)' });
+
       const iframe = screen.getByTitle('Ilumina UFSC — Simulação iPhone') as HTMLIFrameElement;
+      expect(iframe.className).toContain('h-[874px]');
       const initialSrc = iframe.getAttribute('src') ?? '';
       expect(initialSrc).toContain('studioInner=1');
       expect(initialSrc).not.toContain('studio=iphone');
@@ -147,3 +151,4 @@ describe('iPhone Studio Recording Mode', () => {
     });
   });
 });
+

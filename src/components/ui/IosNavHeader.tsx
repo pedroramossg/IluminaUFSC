@@ -67,7 +67,7 @@ export const IosNavHeader: React.FC<IosNavHeaderProps> = ({
           collapsed ? 'border-b border-[var(--separator)]' : 'border-b border-transparent'
         }`}
         style={{
-          paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+          paddingTop: 'max(0.5rem, var(--safe-top, env(safe-area-inset-top, 0px)))',
           backgroundColor: collapsed ? 'var(--glass-surface)' : 'transparent',
           backdropFilter: collapsed ? 'blur(24px) saturate(180%)' : 'none',
           WebkitBackdropFilter: collapsed ? 'blur(24px) saturate(180%)' : 'none',

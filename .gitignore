@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+screenshots/
 .env
 .env.local
 .env.*.local

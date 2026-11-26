@@ -78,7 +78,9 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
     <nav
       aria-label="Navegação principal"
       data-minimized={minimized ? 'true' : 'false'}
-      style={{ bottom: 'max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem))' }}
+      style={{
+        bottom: 'max(1rem, calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem))',
+      }}
       className={`fixed inset-x-0 mx-auto w-fit max-w-[calc(100vw-16px)] z-50 pointer-events-auto ${className}`.trim()}
     >
       <LiquidGlassSurface

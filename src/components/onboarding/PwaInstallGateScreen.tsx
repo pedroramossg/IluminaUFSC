@@ -58,8 +58,8 @@ export const PwaInstallGateScreen: React.FC<PwaInstallGateScreenProps> = ({
         dark ? 'bg-[#0A0A0A] text-white' : 'bg-[#EAEFF6] text-[#0F172A]'
       }`}
       style={{
-        paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
-        paddingBottom: 'max(1.75rem, env(safe-area-inset-bottom))',
+        paddingTop: 'max(1.5rem, calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.35rem))',
+        paddingBottom: 'max(1.75rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))',
       }}
     >
       {/* Subtle Apple-grade top atmospheric wash matching WelcomeBackOverlay */}

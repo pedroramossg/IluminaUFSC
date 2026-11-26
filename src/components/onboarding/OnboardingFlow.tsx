@@ -449,7 +449,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           <LayoutGroup>
             <div
               data-theme-mode={darkMode ? 'dark' : 'light'}
-              className="min-h-screen w-full bg-[var(--bg-grouped)] text-[var(--label-primary)] flex flex-col justify-center items-center p-4 sm:p-6 transition-colors duration-300"
+              className="min-h-screen w-full bg-[var(--bg-grouped)] text-[var(--label-primary)] flex flex-col justify-center items-center px-4 sm:px-6 transition-colors duration-300"
+              style={{
+                paddingTop: 'max(1rem, calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.35rem))',
+                paddingBottom: 'max(1.5rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))',
+              }}
             >
               {/* Gamified XP & Interactive Step Progress Bar (hidden on Step 5 completion screen) */}
               {step <= 4 && (

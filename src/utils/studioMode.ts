@@ -89,21 +89,21 @@ export function buildStudioIframeSrc(
   return `${basePath}?${params.toString()}`;
 }
 
-function parseHexColor(hex: string): [number, number, number] | null {
+function parseHexColor(hex: string, minAlpha = 0.05): [number, number, number] | null {
   const clean = hex.replace('#', '');
   if (clean.length === 3 || clean.length === 4) {
     const r = Number.parseInt(clean[0]! + clean[0]!, 16);
     const g = Number.parseInt(clean[1]! + clean[1]!, 16);
     const b = Number.parseInt(clean[2]! + clean[2]!, 16);
     const a = clean.length === 4 ? Number.parseInt(clean[3]! + clean[3]!, 16) / 255 : 1;
-    return a > 0.05 ? [r, g, b] : null;
+    return a > minAlpha ? [r, g, b] : null;
   }
   if (clean.length === 6 || clean.length === 8) {
     const r = Number.parseInt(clean.slice(0, 2), 16);
     const g = Number.parseInt(clean.slice(2, 4), 16);
     const b = Number.parseInt(clean.slice(4, 6), 16);
     const a = clean.length === 8 ? Number.parseInt(clean.slice(6, 8), 16) / 255 : 1;
-    return a > 0.05 ? [r, g, b] : null;
+    return a > minAlpha ? [r, g, b] : null;
   }
   return null;
 }
@@ -111,7 +111,10 @@ function parseHexColor(hex: string): [number, number, number] | null {
 /**
  * Extracts the first opaque RGB color from a computed CSS color or gradient string.
  */
-export function parseFirstCssColor(value: string): [number, number, number] | null {
+export function parseFirstCssColor(
+  value: string,
+  minAlpha = 0.05
+): [number, number, number] | null {
   if (!value || value === 'none' || value === 'transparent') return null;
 
   const rgbMatch = value.match(/rgba?\(([^)]+)\)/i);
@@ -129,7 +132,7 @@ export function parseFirstCssColor(value: string): [number, number, number] | nu
         Number.isFinite(r) &&
         Number.isFinite(g) &&
         Number.isFinite(b) &&
-        (!Number.isFinite(a) || a > 0.05)
+        (!Number.isFinite(a) || a > minAlpha)
       ) {
         return [Math.round(r), Math.round(g), Math.round(b)];
       }
@@ -138,7 +141,7 @@ export function parseFirstCssColor(value: string): [number, number, number] | nu
 
   const hexMatch = value.match(/#[0-9a-fA-F]{3,8}\b/);
   if (hexMatch) {
-    return parseHexColor(hexMatch[0]);
+    return parseHexColor(hexMatch[0], minAlpha);
   }
 
   return null;
@@ -151,3 +154,4 @@ export function isDarkRgb([r, g, b]: [number, number, number]): boolean {
   const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
   return luminance < 0.55;
 }
+

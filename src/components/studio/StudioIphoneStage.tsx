@@ -69,11 +69,6 @@ export const StudioIphoneStage: React.FC = () => {
   const [resetNonce, setResetNonce] = useState(0);
   const [scale, setScale] = useState<number>(() => computeScale());
 
-  const [statusBarBg, setStatusBarBg] = useState<string>(() =>
-    typeof window !== 'undefined' && hasPreviewBypass(window.location.search)
-      ? '#FFFFFF'
-      : '#D7ECFF'
-  );
   const [statusBarIsDark, setStatusBarIsDark] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -115,23 +110,36 @@ export const StudioIphoneStage: React.FC = () => {
     if (!doc) return;
 
     try {
+      if (
+        doc.documentElement?.dataset?.theme === 'dark' ||
+        doc.querySelector('.rua-escura-night-tiles')
+      ) {
+        setStatusBarIsDark(true);
+        return;
+      }
+
+      if (doc.querySelector('.rua-escura-day-tiles')) {
+        setStatusBarIsDark(false);
+        return;
+      }
+
       const win = doc.defaultView;
       let sampled: [number, number, number] | null = null;
 
       if (win && typeof doc.elementsFromPoint === 'function') {
-        const stack = doc.elementsFromPoint(201, 6);
+        const stack = doc.elementsFromPoint(201, 20);
         for (const node of stack) {
           if (!(node instanceof win.HTMLElement)) continue;
           if (node.dataset.testid === 'studio-touch-overlay') continue;
           if (node === doc.documentElement) continue;
 
           const computed = win.getComputedStyle(node);
-          const bgImgRgb = parseFirstCssColor(computed.backgroundImage);
+          const bgImgRgb = parseFirstCssColor(computed.backgroundImage, 0.7);
           if (bgImgRgb) {
             sampled = bgImgRgb;
             break;
           }
-          const bgRgb = parseFirstCssColor(computed.backgroundColor);
+          const bgRgb = parseFirstCssColor(computed.backgroundColor, 0.7);
           if (bgRgb) {
             sampled = bgRgb;
             break;
@@ -139,15 +147,7 @@ export const StudioIphoneStage: React.FC = () => {
         }
       }
 
-      if (sampled) {
-        setStatusBarBg(`rgb(${sampled[0]}, ${sampled[1]}, ${sampled[2]})`);
-        setStatusBarIsDark(isDarkRgb(sampled));
-        return;
-      }
-
-      const themeDark = doc.documentElement?.dataset?.theme === 'dark';
-      setStatusBarBg(themeDark ? '#0A0A0A' : '#FFFFFF');
-      setStatusBarIsDark(themeDark);
+      setStatusBarIsDark(sampled ? isDarkRgb(sampled) : false);
     } catch {
       // Ignore cross-origin or mid-navigation document reads
     }
@@ -279,14 +279,23 @@ export const StudioIphoneStage: React.FC = () => {
           >
             {/* Inner Black OLED Bezel */}
             <div className="w-full h-full rounded-[56px] bg-[#09090B] p-[10px] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]">
-              {/* True 402x874 Display Surface */}
-              <div className="w-[402px] h-[874px] rounded-[46px] overflow-hidden relative flex flex-col bg-white">
-                {/* Color-Synced iOS Status Bar (52px) + Dynamic Island */}
+              {/* True 402x874 Full-Bleed Display Surface */}
+              <div className="w-[402px] h-[874px] rounded-[46px] overflow-hidden relative bg-white">
+                {/* Full-Bleed Isolated 402x874 App Viewport */}
+                <iframe
+                  ref={iframeRef}
+                  title="Ilumina UFSC — Simulação iPhone"
+                  src={iframeSrc}
+                  onLoad={attachIframeObservers}
+                  className="absolute inset-0 w-[402px] h-[874px] border-0 block bg-transparent"
+                />
+
+                {/* Floating Transparent iOS Status Bar (54px) + Dynamic Island */}
                 <div
                   aria-label="Barra de status do iPhone"
-                  className="h-[52px] w-full px-7 flex items-center justify-between relative shrink-0 transition-colors duration-200 z-20"
+                  className="pointer-events-none absolute top-0 inset-x-0 h-[54px] px-7 flex items-center justify-between transition-colors duration-200 z-30"
                   style={{
-                    backgroundColor: statusBarBg,
+                    backgroundColor: 'transparent',
                     color: statusFg,
                   }}
                 >
@@ -354,15 +363,6 @@ export const StudioIphoneStage: React.FC = () => {
                     </svg>
                   </div>
                 </div>
-
-                {/* Isolated 402x822 App Viewport */}
-                <iframe
-                  ref={iframeRef}
-                  title="Ilumina UFSC — Simulação iPhone"
-                  src={iframeSrc}
-                  onLoad={attachIframeObservers}
-                  className="w-[402px] h-[822px] border-0 block bg-white"
-                />
 
                 {/* iOS Home Indicator */}
                 <div

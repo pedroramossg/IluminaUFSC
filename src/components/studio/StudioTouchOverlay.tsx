@@ -179,3 +179,4 @@ export const StudioTouchOverlay: React.FC = () => {
     </div>
   );
 };
+

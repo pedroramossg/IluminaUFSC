@@ -436,7 +436,7 @@ export const ExploreTab: React.FC<ExploreTabProps> = ({
         <div
           className="fixed top-0 inset-x-0 z-30 border-b border-[var(--separator)] transition-opacity duration-200"
           style={{
-            paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+            paddingTop: 'max(0.5rem, var(--safe-top, env(safe-area-inset-top, 0px)))',
             backgroundColor: 'var(--glass-surface)',
             backdropFilter: 'blur(24px) saturate(180%)',
             WebkitBackdropFilter: 'blur(24px) saturate(180%)',
@@ -486,7 +486,10 @@ export const ExploreTab: React.FC<ExploreTabProps> = ({
       {/* Top WelcomeBack-Inspired Sky Sunburst Wash + RouteStatusCard Hero */}
       <div
         className="relative overflow-hidden px-4 pb-6 sm:px-6 transition-colors duration-300"
-        style={{ ...heroBackdropStyle, paddingTop: 'max(1.25rem, env(safe-area-inset-top))' }}
+        style={{
+          ...heroBackdropStyle,
+          paddingTop: 'max(1.25rem, calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.35rem))',
+        }}
       >
         <div
           aria-hidden="true"

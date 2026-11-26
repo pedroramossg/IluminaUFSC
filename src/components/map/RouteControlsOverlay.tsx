@@ -70,7 +70,10 @@ export const RouteControlsOverlay: React.FC<RouteControlsOverlayProps> = ({
     : 'bg-white/95 text-[#0F172A] border-[#D5E0EE] focus:border-[#2563EB]';
 
   return (
-    <div className="absolute top-3 inset-x-3 z-30 pointer-events-none flex flex-col gap-2 max-w-2xl mx-auto">
+    <div
+      className="absolute inset-x-3 z-30 pointer-events-none flex flex-col gap-2 max-w-2xl mx-auto"
+      style={{ top: 'max(0.75rem, calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.25rem))' }}
+    >
       {/* Liquid Glass Top Dock: Origin/Swap/Destination + Wrapped Filter & Map Mode Pills */}
       <LiquidGlassSurface
         variant="control"

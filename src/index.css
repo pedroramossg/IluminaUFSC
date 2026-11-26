@@ -3,6 +3,8 @@
 
 :root {
   color-scheme: light;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   /* Apple iOS 26 Semantic Tokens (Light Defaults) */
   --bg-grouped: #EAEFF6;
@@ -838,7 +840,12 @@ h1, h2, h3 {
   .sld-done { transition-duration: 160ms; }
 }
 
-/* Studio Recording Mode (inner iPhone iframe): hide scrollbars & optionally hide host pointer */
+/* Studio Recording Mode (inner iPhone iframe): edge-to-edge safe areas, hide scrollbars & host cursor */
+html[data-studio-inner="true"] {
+  --safe-top: 56px;
+  --safe-bottom: 24px;
+}
+
 html[data-studio-inner="true"],
 html[data-studio-inner="true"] * {
   scrollbar-width: none;

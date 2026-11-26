@@ -204,7 +204,7 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
         aria-live="polite"
         aria-atomic="true"
         className="fixed inset-x-4 z-[55] pointer-events-none flex justify-center"
-        style={{ top: 'max(1rem, env(safe-area-inset-top))' }}
+        style={{ top: 'max(1rem, calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.25rem))' }}
       >
         <AnimatePresence mode="wait">
           {toastMessage && (

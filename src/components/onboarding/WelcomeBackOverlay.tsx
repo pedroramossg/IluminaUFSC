@@ -86,7 +86,10 @@ export const WelcomeBackOverlay: React.FC<WelcomeBackOverlayProps> = ({
       </div>
 
       {/* Minimal Header Row */}
-      <header className="relative z-20 px-5 pt-6 flex items-center justify-between max-w-lg w-full mx-auto">
+      <header
+        className="relative z-20 px-5 flex items-center justify-between max-w-lg w-full mx-auto"
+        style={{ paddingTop: 'max(1.5rem, calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.35rem))' }}
+      >
         <button
           type="button"
           onClick={() => onContinue('explorar')}
