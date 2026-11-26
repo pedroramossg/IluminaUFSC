@@ -7,8 +7,19 @@ import { usePwaStandalone } from './hooks/usePwaStandalone';
 import { FloatingTabBar, TabId } from './components/ui/FloatingTabBar';
 import { TabSkeleton } from './components/ui/Skeleton';
 import { initPerfObservers } from './utils/perfMonitor';
+import { isStudioFrameMode, isStudioInnerMode } from './utils/studioMode';
 import type { PersistedCampusState } from './types/campus';
 
+const StudioIphoneStage = lazy(() =>
+  import('./components/studio/StudioIphoneStage').then((m) => ({
+    default: m.StudioIphoneStage,
+  }))
+);
+const StudioTouchOverlay = lazy(() =>
+  import('./components/studio/StudioTouchOverlay').then((m) => ({
+    default: m.StudioTouchOverlay,
+  }))
+);
 const PwaInstallGateScreen = lazy(() =>
   import('./components/onboarding/PwaInstallGateScreen').then((m) => ({
     default: m.PwaInstallGateScreen,
@@ -314,9 +325,26 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
  * Root Ilumina UFSC application shell wrapped in CampusStoreProvider.
  */
 export function App({ initialState, forcePwaMode }: AppProps) {
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+
+  if (forcePwaMode === undefined && isStudioFrameMode(search)) {
+    return (
+      <Suspense fallback={<TabSkeleton label="Preparando mockup iPhone..." />}>
+        <StudioIphoneStage />
+      </Suspense>
+    );
+  }
+
+  const studioInner = isStudioInnerMode(search);
+
   return (
     <CampusStoreProvider initialState={initialState}>
       <AppShell forcePwaMode={forcePwaMode} />
+      {studioInner && (
+        <Suspense fallback={null}>
+          <StudioTouchOverlay />
+        </Suspense>
+      )}
     </CampusStoreProvider>
   );
 }

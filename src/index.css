@@ -837,3 +837,35 @@ h1, h2, h3 {
 @media (prefers-reduced-motion: reduce) {
   .sld-done { transition-duration: 160ms; }
 }
+
+/* Studio Recording Mode (inner iPhone iframe): hide scrollbars & optionally hide host pointer */
+html[data-studio-inner="true"],
+html[data-studio-inner="true"] * {
+  scrollbar-width: none;
+}
+
+html[data-studio-inner="true"] *::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-studio-cursor="touch"],
+html[data-studio-cursor="touch"] *,
+html[data-studio-cursor="ripple"],
+html[data-studio-cursor="ripple"] * {
+  cursor: none !important;
+}
+
+@keyframes studio-tap-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 0.62;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.05);
+    opacity: 0;
+  }
+}
+
+.studio-tap-ripple {
+  animation: studio-tap-ripple 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
