@@ -92,6 +92,8 @@ export default defineConfig({
           leaflet: ['leaflet'],
           motion: ['motion'],
           zod: ['zod'],
+          supabase: ['@supabase/supabase-js'],
+          jsqr: ['jsqr'],
         },
       },
     },

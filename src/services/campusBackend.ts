@@ -216,11 +216,13 @@ export async function fetchCampusSnapshot(
   ] = await Promise.all([
     supabase.from('lamp_posts').select('*').order('id', { ascending: true }),
     supabase.from('edge_rating_summaries').select('*'),
-    supabase
-      .from('public_incident_reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(100),
+    currentUserId
+      ? supabase
+          .from('public_incident_reports')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
     currentUserId
       ? supabase
           .from('walking_groups')
@@ -773,6 +775,89 @@ export async function deleteAccountRemote(): Promise<void> {
   const { error: rpcError } = await supabase.rpc('delete_my_account_data');
   if (rpcError) {
     throw new Error(rpcError.message || 'Não foi possível excluir sua conta.');
+  }
+}
+
+export async function upsertScheduledDepartureRemote(
+  userId: string,
+  time: string,
+  updatedAt: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const { error } = await supabase.from('scheduled_departures').upsert(
+    {
+      user_id: userId,
+      departure_time: time,
+      updated_at: updatedAt,
+    },
+    { onConflict: 'user_id' }
+  );
+
+  if (error) {
+    throw new Error(error.message || 'Não foi possível sincronizar seu horário programado.');
+  }
+}
+
+export async function fetchScheduledDepartureRemote(
+  userId: string
+): Promise<{ time: string; updatedAt: string } | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+
+  const { data, error } = await supabase
+    .from('scheduled_departures')
+    .select('departure_time, updated_at')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  const row = data as { departure_time: string; updated_at: string };
+  return {
+    time: row.departure_time,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function savePushSubscriptionRemote(
+  userId: string,
+  sub: { endpoint: string; p256dh: string; auth: string; userAgent?: string }
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const { error } = await supabase.from('push_subscriptions').upsert(
+    {
+      user_id: userId,
+      endpoint: sub.endpoint,
+      p256dh: sub.p256dh,
+      auth: sub.auth,
+      user_agent: sub.userAgent ?? null,
+    },
+    { onConflict: 'user_id,endpoint' }
+  );
+
+  if (error) {
+    throw new Error(error.message || 'Não foi possível registrar assinatura de notificações.');
+  }
+}
+
+export async function deletePushSubscriptionRemote(
+  userId: string,
+  endpoint?: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  let query = supabase.from('push_subscriptions').delete().eq('user_id', userId);
+  if (endpoint) {
+    query = query.eq('endpoint', endpoint);
+  }
+  const { error } = await query;
+
+  if (error) {
+    throw new Error(error.message || 'Não foi possível remover assinatura de notificações.');
   }
 }
 

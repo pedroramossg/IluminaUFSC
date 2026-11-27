@@ -6,8 +6,10 @@ export interface SupabaseConfig {
 }
 
 interface EnvRecord {
+  MODE?: string;
   VITE_SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
+  VITE_ALLOW_SUPABASE_IN_TEST?: string;
 }
 
 let cachedClient: SupabaseClient | null = null;
@@ -52,8 +54,11 @@ function isPrivateOrLoopbackHostname(hostname: string): boolean {
  * Validates and returns the runtime Supabase configuration from Vite env vars.
  * Enforces HTTPS, rejects embedded credentials, non-443 ports, and private/loopback hosts.
  */
-export function getSupabaseConfig(): SupabaseConfig | null {
-  const env = (import.meta as unknown as { env?: EnvRecord }).env;
+export function getSupabaseConfig(overrideEnv?: EnvRecord): SupabaseConfig | null {
+  const env = overrideEnv ?? (import.meta as unknown as { env?: EnvRecord }).env;
+  if (!overrideEnv && env?.MODE === 'test' && env?.VITE_ALLOW_SUPABASE_IN_TEST !== 'true') {
+    return null;
+  }
   const rawUrl = env?.VITE_SUPABASE_URL?.trim();
   const anonKey = env?.VITE_SUPABASE_ANON_KEY?.trim();
 

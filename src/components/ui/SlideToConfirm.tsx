@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useMotionValue, useTransform } from "framer-motion";
+import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import { ArrowRight, Check } from "lucide-react";
 
 /* ══ Slide to confirm ═════════════════════════════════════

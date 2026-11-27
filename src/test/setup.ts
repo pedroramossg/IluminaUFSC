@@ -1,4 +1,12 @@
 import '@testing-library/jest-dom/vitest';
+import { vi } from 'vitest';
+
+// Ensure local developer .env credentials do not trigger live network calls in isolated tests
+vi.stubEnv('VITE_SUPABASE_URL', '');
+vi.stubEnv('VITE_SUPABASE_ANON_KEY', '');
+vi.stubEnv('VITE_MAP_TILE_URL', '');
+vi.stubEnv('VITE_VAPID_PUBLIC_KEY', '');
+vi.stubEnv('VITE_ERROR_REPORTING_ENDPOINT', '');
 
 if (typeof HTMLCanvasElement !== 'undefined') {
   // JSDOM emits stderr warnings when getContext('2d') is invoked without native canvas bindings
