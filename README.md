@@ -2,148 +2,265 @@
   <img src="src/assets/ufsc-logo.webp" alt="Universidade Federal de Santa Catarina (UFSC)" width="88" />
   <h1>Ilumina UFSC — Campus Trindade</h1>
   <p>
-    <strong>Conectando pessoas para trajetos mais seguros.</strong><br />
-    Navegação noturna inteligente por corredores iluminados, monitoramento colaborativo de postes via QR Code e grupos de caminhada verificados no Campus Trindade.
+    <strong>Conectando pessoas para trajetos mais seguros no Campus Trindade — UFSC.</strong><br />
+    Navegação noturna inteligente por corredores iluminados, monitoramento comunitário de postes via QR Code e grupos de caminhada verificados.
+  </p>
+  <p>
+    <a href="https://ilumina-ufsc.vercel.app"><strong>Acessar aplicação em produção →</strong></a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/React-19-2563EB?style=flat-square&logo=react&logoColor=white" alt="React 19" />
     <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
     <img src="https://img.shields.io/badge/Vite-6.2-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 6.2" />
     <img src="https://img.shields.io/badge/TailwindCSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
-    <img src="https://img.shields.io/badge/Leaflet-1.9-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9" />
-    <img src="https://img.shields.io/badge/PWA-Ready-10B981?style=flat-square" alt="PWA Ready" />
+    <img src="https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-3ECF8E?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
+    <img src="https://img.shields.io/badge/Vercel-Production-000000?style=flat-square&logo=vercel&logoColor=white" alt="Vercel" />
+    <img src="https://img.shields.io/badge/PWA-iOS%20%26%20Android-10B981?style=flat-square" alt="PWA Ready" />
   </p>
 </div>
 
 ---
 
-## O Problema e o Propósito (Alinhamento com o Canvas)
+## Índice Rápido
 
-Estudantes e servidores da **UFSC (Campus Trindade — Florianópolis)** frequentemente evitam usar a universidade à noite — deixando de aproveitar espaços como a **Biblioteca Universitária (BU)**, o **Restaurante Universitário (RU)**, o **Centro de Cultura e Eventos** e o **Centro de Desportos (CDS)** — por insegurança nos deslocamentos noturnos causada por iluminação insuficiente, postes depredados pós-festas e sensação de isolamento ao caminhar.
-
-O **Ilumina UFSC** traduz integralmente os 9 blocos do Canvas de produto em uma experiência mobile-first e instalável (PWA):
-
-| Bloco do Canvas | Como o Ilumina UFSC resolve no aplicativo |
-| --- | --- |
-| **Problema & Causas** | Roteamento em grafo pondera iluminação real dos corredores, postes em alerta e ocorrências comunitárias — evitando atalhos escuros automaticamente. |
-| **Setores mais afetados** | Mapeamento real das rotas críticas da Trindade: **Túnel do EQA**, **CDS → BU**, **Saída pela Elase**, **CFH ↔ DCE**, **Entorno do CFM**, **Bosque** e **Colégio de Aplicação** (19 locais e 12 postes monitorados). |
-| **Depredação pós-festas** | Reporte em 1 toque de poste **Depredado (pós-festa)** (`burnReason: 'depredacao_festa'`) na aba **Postes** e marcador opcional nas **Denúncias**, recalculando desvios na hora. |
-| **Modelo estilo BlaBlaCar** | Grupos de caminhada com **ponto de encontro exato**, **horário de saída**, **vagas**, convite para WhatsApp (`wa.me`) e check-in de chegada (**"Cheguei bem ✓"**) no chat em grupo. |
-| **Segurança para mulheres** | Opção de **Grupo Feminino verificado**: visível e utilizável apenas para contas femininas, filtrando automaticamente participantes pelo primeiro nome extraído do e-mail institucional **`@ufsc.br`**. |
-| **Ocupação noturna do campus** | Seção **Campus à noite** (`BU 24h`, `RU Jantar`, `Cultura & Eventos`, `CDS Noturno`) e sugestões dinâmicas de rotas seguras ancoradas ao ponto de partida atual do usuário. |
+- [Visão Geral](#visão-geral)
+- [Funcionalidades Principais](#funcionalidades-principais)
+- [Fluxo do Usuário](#fluxo-do-usuário)
+- [Arquitetura & Stack Técnica](#arquitetura--stack-técnica)
+- [Estrutura de Pastas](#estrutura-de-pastas)
+- [Segurança, Privacidade & LGPD](#segurança-privacidade--lgpd)
+- [Como Rodar Localmente](#como-rodar-localmente)
+- [Deploy em Produção (Vercel + Supabase)](#deploy-em-produção-vercel--supabase)
+- [Instalar como PWA no Celular](#instalar-como-pwa-no-celular)
+- [Aviso de Emergência & Uso Acadêmico](#aviso-de-emergência--uso-acadêmico)
 
 ---
 
-## Como o Aplicativo Funciona
+## Visão Geral
+
+Estudantes, docentes e técnicos da **UFSC — Campus Trindade (Florianópolis)** enfrentam trechos com iluminação irregular, postes depredados após eventos e sensação de isolamento nos deslocamentos noturnos entre centros de ensino, **Biblioteca Universitária (BU)**, **Restaurante Universitário (RU)**, **Centro de Cultura e Eventos** e **Centro de Desportos (CDS)**.
+
+O **Ilumina UFSC** reúne em um **PWA mobile-first** (iOS e Android):
+
+1. **Roteamento iluminado em grafo real** pelos passeios do campus, evitando automaticamente setores escuros ou com ocorrências ativas.
+2. **Monitoramento colaborativo de postes via QR Code**, com atualização otimista e recálculo instantâneo de rotas.
+3. **Grupos de caminhada verificados** exclusivos para contas **`@ufsc.br`**, incluindo **Espaço Mulheres** protegido no cliente e no servidor.
+4. **Canal de denúncias com sanitização de evidências** e acionamento direto da **Segurança UFSC** e da **Polícia Militar**.
+
+---
+
+## Funcionalidades Principais
+
+| Módulo | O que entrega em produção |
+| --- | --- |
+| **Roteamento Multi-Fator** | Algoritmo Dijkstra (`src/engine/routing.ts`) sobre **19 pontos** e **12 postes monitorados** da Trindade (`src/data/ufscTrindade.ts`). Pondera distância real em metros (waypoints OSM), postes `queimado` (+100) ou `oscilando` (+25), denúncias ativas (+35) e avaliações comunitárias (1–5 estrelas), comparando **Mais Iluminada** vs **Mais Rápida**. |
+| **Mapa, GPS & Tiles Resilientes** | Mapa Leaflet 1.9 com OpenStreetMap, Esri World Imagery (satélite) e provedor customizável opcional (`VITE_MAP_TILE_URL` em `src/utils/mapTiles.ts`) com fallback automático. O modo noturno aplica filtro CSS apenas no `.leaflet-tile-pane` (sem chaves pagas nem marcas d'água), preserva fallback vetorial SVG offline e usa geolocalização opt-in (`useCampusGeolocation.ts`) via Haversine para detectar o prédio mais próximo. |
+| **Scanner QR & Postes** | Leitura de QR Code pela câmera (`jsqr` em `QrCameraScanner`) ou seleção/digitação manual validada com Zod (`POSTE-BU-01`, `POSTE-EQA-01`, etc.) para reportar status **Aceso**, **Oscilando**, **Queimado** ou **Depredado pós-festa**, recalculando os desvios na hora. |
+| **Grupos de Caminhada & Espaço Mulheres** | Criação e entrada em grupos por trajeto e horário de saída, compartilhamento no WhatsApp, check-in **"Cheguei bem ✓"**, chat em tempo real (Supabase Realtime / `BroadcastChannel`), moderação/bloqueio e **Grupo Feminino** restrito a contas verificadas. |
+| **Denúncias & Emergência Real (`tel:`)** | Diálogo explícito de confirmação com links reais `tel:+554837219555` (Segurança UFSC) e `tel:190` (Polícia Militar), compartilhamento de localização no Google Maps, upload de foto até 5 MB com remoção de EXIF e feed filtrável. |
+| **PWA Nativo iOS & Android** | Portão e guia interativo de instalação (`PwaInstallGateScreen` e `PwaInstallGuideSheet`), manifesto com ícones PNG (`192`, `512`, `maskable` e `apple-touch-icon-180.png`), Service Worker same-origin (`public/sw.js`) e notificações Web Push opt-in via VAPID. |
+
+---
+
+## Fluxo do Usuário
 
 ```mermaid
 flowchart LR
-  A["1. Intro Editorial<br/>Focus Flight + Boas-vindas"] --> B["2. Preferências UFSC<br/>Prédios, horários e Claro/Escuro"]
-  B --> C["3. Prévia da Rota<br/>Iluminação + colegas no horário"]
-  C --> D["4. Acesso Gov.br + @ufsc.br<br/>CPF mascarado + OTP 4 dígitos"]
-  D --> E["5. App Principal (PWA)<br/>Explorar · Mapa · Postes · Denúncias"]
+  A["1. Intro Focus Flight"] --> B["2. Prédios, Horário e Tema"]
+  B --> C["3. Prévia da Rota"]
+  C --> D["4. E-mail @ufsc.br + LGPD + OTP 6 dígitos (sem CPF)"]
+  D --> E["5. Boas-vindas por Horário"]
+  E --> F["6. App Principal (PWA)"]
 ```
 
-1. **Onboarding progressivo em modo claro por padrão:** apresentação interativa com entrada animada, escolha de prédios frequentes (incluindo CTC/EPS, CFM, CDS, DCE, Túnel EQA, Elase), alternância instantânea Claro/Escuro e cadastro Gov.br + e-mail institucional `@ufsc.br` (`@grad.ufsc.br`, `@posgrad.ufsc.br`, `@ufsc.br`) com tela animada de **Código de verificação (OTP)**.
-2. **Explorar (`ExploreTab`):** card de telemetria luminosa do trajeto ativo, atalhos dinâmicos **Rotas seguras perto de você** ancorados ao ponto de origem selecionado, faixa **Campus à noite**, avaliação comunitária de trechos (1 a 5 estrelas) e tutorial interativo para instalar como PWA.
-3. **Mapa Inteligente (`MapTab` + `CampusMap` + `RouteSheet`):** mapa Leaflet OpenStreetMap com modo noturno sem chave de API paga (filtro CSS restrito ao `.leaflet-tile-pane`), fallback vetorial SVG offline para todos os passeios do campus, comparação lado a lado (**Mais Iluminada** vs **Mais Rápida**), exportação direta de caminhada no Google Maps / Apple Maps e chat em tempo real no painel inferior.
-4. **Postes & QR Code (`LightsTab`):** scanner/seletor de etiquetas QR dos postes (`POSTE-BU-01`, `POSTE-EQA-01`, etc.) para marcar status (`Aceso`, `Oscilando`, `Queimado` ou `Depredado pós-festa`) e recalcular imediatamente todas as rotas do campus.
-5. **Denúncias & Emergência (`ReportsTab`):** canal seguro com modal de emergência para Segurança UFSC `(48) 3721-9555` e PM `190`, upload de foto com validação por Magic Bytes e remoção de metadados EXIF, e feed anônimo filtrável.
+1. **Intro Focus Flight (`FocusFlightIntro.tsx`):** narrativa progressiva em 5 beats apresentando a proposta do app, com atalho direto **"Já tenho conta UFSC"** para quem já possui cadastro.
+2. **Prédios, Horário e Tema (`OnboardingFlow.tsx`):** seleção dos centros frequentados na Trindade (BU, RU, CTC/EPS, CCE, CSE, CCJ, CFH, CFM, Túnel EQA, CDS, DCE, Elase, etc.), faixa horária de retorno (`17h–19h`, `19h–21h`, `21h–23h`) e alternância imediata entre **Modo Claro** e **Modo Escuro**.
+3. **Prévia da Rota (`OnboardingStepPreview.tsx`):** *Aha! Preview* antes do login mostrando o corredor calculado, porcentagem de iluminação animada, tempo/extensão da caminhada e estudantes verificados no mesmo horário.
+4. **E-mail `@ufsc.br` + LGPD + OTP 6 dígitos (`InteractiveCrewSignUp.tsx` & `VerificationCodeOtp.tsx`):** formulário institucional sem coleta de CPF, aceite explícito e versionado dos Termos de Uso e Política de Privacidade (LGPD) e validação por código **OTP de 6 dígitos** enviado ao e-mail `@ufsc.br`.
+5. **Boas-vindas por Horário (`WelcomeBackOverlay.tsx`):** tela contextual de boas-vindas adaptada ao período do dia (**Bom dia** / **Boa tarde** / **Boa noite**) e ao tema escolhido.
+6. **App Principal (`App.tsx`):** navegação fluida em 4 abas (**Explorar**, **Mapa**, **Postes**, **Denúncias**) e folha de **Perfil** (`ProfileSheet.tsx`) com preferências, Círculo de Confiança, exclusão de conta LGPD e guia PWA.
 
 ---
 
-## Stack Técnica & Decisões de Arquitetura
+## Arquitetura & Stack Técnica
 
-| Camada | Tecnologia / Padrão | Por que escolhemos |
+| Camada | Tecnologia / Padrão | Papel na arquitetura |
 | --- | --- | --- |
-| **UI & Core** | **React 19 + TypeScript 5.7 + Vite 6.2** | Tipagem estrita, `React.lazy` por aba/painel e build enxuto com pré-compressão `.gz` e `.br` no plugin do Vite. |
-| **Estilização & Movimento** | **Tailwind CSS v4 + Motion (`motion/react`) + CSS Modules** | Design system semântico claro (`#EAEFF6`) e escuro Opal Slate (`#0A0A0A`) com tokens Apple iOS 26, `layoutId` springs e suporte completo a `prefers-reduced-motion`. |
-| **Motor de Rotas** | **Dijkstra Multi-Fator (`src/engine/routing.ts`)** | Pondera distância real em metros (waypoints OSM da Trindade) contra status dos postes (`queimado` +100, `oscilando` +25), denúncias ativas (+35) e avaliações dos usuários (1–5 estrelas). |
-| **Mapas em Claro & Escuro** | **Leaflet 1.9 + OpenStreetMap + Esri Satélite** | Tiles noturnos renderizados via filtro CSS no `.leaflet-tile-pane` em vez de provedores pagos/restritos (eliminando marcas d'água `API KEY REQUIRED`), preservando as cores reais das rotas e marcadores e garantindo fallback vetorial SVG offline. |
-| **Validação & Segurança** | **Zod + Zero-Trust Storage + `genderGuard.ts`** | Schemas fail-fast contra XSS (`<`, `>`, `javascript:`, `on*=`), proteção contra *prototype pollution* no `localStorage`, verificação de CPF com mascaramento estrito (`***.XXX.XXX-**`), EXIF stripping em imagens e allowlist SSRF em `src/utils/network.ts`. |
-| **Proteção em Grupos Femininos** | **`src/security/genderGuard.ts`** | Oculta e bloqueia criação/participação de **Grupo Feminino** quando o primeiro nome extraído do e-mail `@ufsc.br` (ou sessão) é masculino, e exclui automaticamente contas masculinas da lista de convites. |
-| **Autenticação @ufsc.br OTP** | **Híbrida: Supabase Auth HTTP + Sandbox (`ufscOtpAuth.ts`)** | Envia/valida OTP real via Supabase (`/auth/v1/otp` e `/auth/v1/verify`) quando `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` estão presentes em HTTPS; opera em modo *sandbox* local sem dependências externas fora do ar. |
-| **Estado & Tempo Real** | **Local-first Context + `BroadcastChannel`** | Sincronização instantânea entre abas (`rua-escura-campus-sync`), mensagens de chat com indicador de digitação, recibo de leitura e reações em emoji. |
-| **PWA** | **`manifest.webmanifest` + Service Worker (`sw.js`)** | App instalável em iOS (Safari) e Android (Chrome) com ícones vetoriais próprios, cache same-origin de app shell em produção e tutorial animado integrado no aplicativo. |
+| **Frontend Core** | **React 19 + TypeScript 5.7 + Vite 6.2** | Tipagem estrita (`strict`, `noUnusedLocals`), code splitting com `React.lazy` por aba/modal e pré-compressão automática `.gz` e `.br` no build (`vite.config.ts`). |
+| **UI, Design System & Motion** | **Tailwind CSS v4 + Motion (`motion/react`) + CSS Modules** | Superfícies claro (`#EAEFF6`) e escuro Opal Slate (`#0A0A0A`), gestos táteis, transições com `layoutId` e respeito integral a `prefers-reduced-motion`. |
+| **Backend & Tempo Real** | **Supabase (Auth, Postgres RLS, Realtime, Storage, Edge Functions)** | Verificação `@ufsc.br` via OTP de 6 dígitos, persistência sincronizada com estado local reativo, moderação/RPCs transacionais e exclusão de conta LGPD. |
+| **Mapas & Sensores** | **Leaflet 1.9 + `jsqr` + Geolocation API** | Tiles OSM/Esri com fallback vetorial offline, leitura de QR Code via câmera e localização opt-in somente após ação do usuário. |
+| **Validação & Qualidade** | **Zod + Vitest + Testing Library** | Schemas fail-fast de entrada/persistência (`src/security/schemas.ts`) e suíte automatizada em `src/__tests__/`. |
+| **Hospedagem & Borda** | **Vercel + PWA (`public/sw.js` + `manifest.webmanifest`)** | Cabeçalhos de segurança e cache imutável em `vercel.json` e `public/_headers`, além de Service Worker com detecção de atualização. |
 
 ---
 
-## Estrutura do Projeto
+## Estrutura de Pastas
 
 ```text
-├── index.html                          # CSP estrita, viewport-fit e metadados PWA/iOS
+├── index.html                                         # CSP, metadados iOS/PWA e entrada Vite
+├── vercel.json                                        # Headers de segurança (CSP, HSTS, COOP) e cache Vercel
 ├── public/
-│   ├── manifest.webmanifest            # Manifesto instalável do PWA Ilumina UFSC
-│   ├── sw.js                           # Service Worker same-origin para shell offline
-│   └── icons/                          # Ícones SVG do PWA (192x192 e 512x512)
+│   ├── _headers                                       # Espelho de headers de segurança e cache para CDN
+│   ├── manifest.webmanifest                           # Manifesto instalável do PWA (standalone)
+│   ├── sw.js                                          # Service Worker same-origin (app shell + Web Push)
+│   └── icons/                                         # Ícones PNG (192, 512, maskable, apple-touch-icon-180) e SVG
+├── supabase/
+│   ├── functions/
+│   │   └── delete-account/index.ts                    # Edge Function para exclusão definitiva LGPD (auth.users + storage)
+│   └── migrations/
+│       ├── 20261126000001_ilumina_ufsc_production.sql # Schema completo, RLS estrito, RPCs e triggers de segurança
+│       └── 20261126000002_phase3_push_and_departures.sql # Tabelas push_subscriptions, scheduled_departures e delete_my_account_data()
 └── src/
-    ├── engine/routing.ts               # Algoritmo Dijkstra iluminado multi-critério
-    ├── data/ufscTrindade.ts            # Grafo UFSC Trindade (19 locais, 12 postes, walkways OSM)
-    ├── hooks/useCampusStore.ts         # Store reativa, grupos, check-in, postes e BroadcastChannel
-    ├── services/ufscOtpAuth.ts         # Envio/validação de OTP institucional @ufsc.br
+    ├── App.tsx                                        # Shell principal, gates PWA/Onboarding, abas e atualização SW
+    ├── data/ufscTrindade.ts                           # Grafo do Campus Trindade (19 pontos, 12 postes, walkways OSM)
+    ├── engine/routing.ts                              # Motor Dijkstra iluminado multi-fator
+    ├── hooks/
+    │   ├── useCampusStore.ts                          # Store reativa do campus, grupos, postes e Realtime
+    │   ├── campusStore/campusSync.ts                  # Helpers puros de sync, chat e atualização imutável
+    │   └── ...                                        # useCampusGeolocation, useHaptics, usePwaStandalone, useDebounce
     ├── security/
-    │   ├── schemas.ts                  # Validação Zod (Gov.br, UFSC email, grupos, denúncias, QR)
-    │   ├── genderGuard.ts              # Filtro por e-mail institucional para Grupos Femininos
-    │   ├── fileValidation.ts           # Magic Bytes + remoção de EXIF em fotos
-    │   └── storage.ts                  # Persistência segura anti-prototype pollution
+    │   ├── schemas.ts                                 # Validação Zod (@ufsc.br allowlist, XSS, grupos, denúncias, QR)
+    │   ├── genderGuard.ts                             # Classificação estrita por e-mail + status servidor para Espaço Mulheres
+    │   ├── fileValidation.ts                          # Verificação por Magic Bytes (JPEG/PNG/WebP) + stripping de EXIF
+    │   └── storage.ts                                 # Persistência local protegida contra prototype pollution
+    ├── services/
+    │   ├── supabaseClient.ts                          # Singleton Supabase com validação HTTPS estrita
+    │   ├── ufscOtpAuth.ts                             # Envio/verificação OTP 6 dígitos (Supabase Auth + sandbox dev/test)
+    │   ├── campusBackend.ts                           # Sincronização de perfil, postes, grupos, chat, vouch e LGPD
+    │   └── pushNotifications.ts                       # Gerenciamento opt-in de Web Push (VAPID)
+    ├── utils/
+    │   ├── externalMaps.ts                            # Links seguros Google Maps, Apple Maps e convites WhatsApp
+    │   ├── nativePwaGestures.ts                       # Bloqueio de zoom fora do mapa e callout iOS PWA
+    │   ├── mapTiles.ts / network.ts                   # Tiles configuráveis + allowlist SSRF Zero-Trust
+    │   └── errorMonitor.ts / perfMonitor.ts / envFlags.ts
     ├── components/
-    │   ├── onboarding/                 # FocusFlightIntro, InteractiveCrewSignUp, VerificationCodeOtp, PwaInstallGuideSheet
-    │   ├── explore/                    # ExploreTab, RouteStatusCard (rotas perto de você + Campus à noite)
-    │   ├── map/                        # MapTab, CampusMap, RouteSheet, CompanionChatView
-    │   ├── lights/                     # LightsTab (QR + Depredado pós-festa)
-    │   ├── reports/                    # ReportsTab + modal de emergência
-    │   └── profile/                    # ProfileSheet (tema, luz noturna, privacidade e guia PWA)
-    └── __tests__/                      # Testes unitários e de fluxo com Vitest + Testing Library
+    │   ├── onboarding/
+    │   │   ├── OnboardingFlow.tsx                     # Orquestrador e máquina de estados das 5 etapas do wizard
+    │   │   ├── onboardingConstants.ts                 # Constantes UFSC, StepSlide, useCountUp e status do Espaço Mulheres
+    │   │   ├── OnboardingStepPreview.tsx              # Passo 3 (Aha! Preview: corredor, iluminação animada e pares)
+    │   │   ├── FocusFlightIntro.tsx                   # Introdução narrativa em 5 beats
+    │   │   ├── crew/InteractiveCrewSignUp.tsx         # Cadastro @ufsc.br + webmail.ufsc.br + LGPD (sem CPF)
+    │   │   ├── VerificationCodeOtp.tsx                # Tela animada de código OTP de 6 dígitos
+    │   │   ├── WelcomeBackOverlay.tsx                 # Boas-vindas adaptada ao período do dia e tema
+    │   │   ├── PwaInstallGateScreen.tsx               # Portão de instalação standalone PWA
+    │   │   └── PwaInstallGuideSheet.tsx               # Passo a passo interativo iOS / Android / Desktop
+    │   ├── explore/                                   # Aba Explorar, rotas seguras próximas e horários do campus
+    │   ├── map/
+    │   │   ├── MapTab.tsx / RouteControlsOverlay.tsx  # Aba Mapa + barra flutuante de origem/destino e filtros
+    │   │   ├── CampusMap.tsx                          # Ciclo de vida Leaflet, tiles/fallback e overlays
+    │   │   ├── campusMapProjection.ts                 # Projeção SVG/GeoJSON, metadados visuais e estilos do grafo
+    │   │   ├── CampusMapMarkers.tsx                   # Marcadores do mapa e camada vetorial fallback SVG
+    │   │   ├── RouteSheet.tsx                         # Comparação de rotas e painel inferior do mapa
+    │   │   ├── CreateWalkingGroupForm.tsx             # Formulário isolado de criação de grupo de caminhada
+    │   │   └── CompanionChatView.tsx                  # Chat em grupo e moderação dentro do painel
+    │   ├── lights/                                    # Aba Postes, scanner QR via câmera (jsqr) e reporte rápido
+    │   ├── reports/                                   # Aba Denúncias, upload sanitizado e modal de emergência tel:
+    │   ├── profile/                                   # Folha de Perfil, preferências, Círculo de Confiança e exclusão LGPD
+    │   └── ui/                                        # Primitivos Apple HIG (BottomSheet, ArcBottomSheet, FloatingTabBar, ErrorBoundary, Skeleton)
+    └── __tests__/                                     # Suíte Vitest + Testing Library (rotas, onboarding, fluxos, segurança)
 ```
+
+---
+
+## Segurança, Privacidade & LGPD
+
+- **Minimização de dados (sem CPF) & OTP 6 dígitos:** nenhum CPF é solicitado ou armazenado. O acesso exige nome, vínculo e e-mail institucional validado contra uma *allowlist* estrita de domínios **`@ufsc.br`** (`src/security/schemas.ts`), aceite versionado dos termos LGPD (`lgpdAcceptedAt` / `lgpdTermsVersion`) e verificação por código **OTP de 6 dígitos** (`src/services/ufscOtpAuth.ts`).
+- **Supabase RLS estrito e regras no servidor:** todas as tabelas públicas possuem **Row-Level Security (RLS)** habilitado por `auth.uid()`, triggers que impedem auto-escalação de privilégios (`prevent_women_status_self_escalation`, `prevent_incident_report_tampering`), *rate limiting* para denúncias e RPCs `SECURITY DEFINER` para operações críticas de grupos, moderação e postes.
+- **Espaço Mulheres & Círculo de Confiança (`src/security/genderGuard.ts`):**
+  - A elegibilidade inicial prioriza a autoridade do servidor (`women_space_status`) e, quando analisada pelo cliente/banco, utiliza listas curadas apenas sobre o primeiro nome extraído do e-mail `@ufsc.br` — **rejeitando iniciais (`p.silva@`), matrículas numéricas (`21104523@`), sobrenomes comuns no início (`silva.joao@`), nomes masculinos e heurísticas frágeis por terminação `-a`**.
+  - Contas com classificação `pending` podem ser validadas comunitariamente pelo **Círculo de Confiança** no Perfil, onde contas já verificadas confirmam colegas via RPC `vouch_for_woman_account` (`public.women_vouches`).
+- **Exclusão LGPD completa (`supabase/functions/delete-account/index.ts`):** ao solicitar exclusão da conta no Perfil, o cliente autenticado aciona a Edge Function `delete-account`, que executa `delete_my_account_data()` no Postgres, remove eventuais evidências no bucket privado `report-evidence` e apaga o usuário definitivamente em `auth.users` com `service_role`.
+- **Telemetria Zero-PII (`src/utils/errorMonitor.ts`):** erros globais (`window.error` e `unhandledrejection`) passam por `sanitizeErrorText`, removendo e-mails, CPFs, tokens Bearer/JWT e query strings antes de armazenar no buffer em memória ou enviar ao endpoint opcional `VITE_ERROR_REPORTING_ENDPOINT`.
+- **Hardening de cliente, mídia e rede:**
+  - **Zod fail-fast** contra XSS e payloads malformados em todos os formulários e no parse do `localStorage`.
+  - **Storage seguro (`src/security/storage.ts`):** sanitização contra *prototype pollution* (`__proto__`, `constructor`, `prototype`).
+  - **Validação de imagens (`src/security/fileValidation.ts`):** inspeção de **Magic Bytes** (JPEG, PNG, WebP até 5 MB) e re-encodificação em canvas para remoção de metadados **EXIF/GPS**.
+  - **Rede & Borda:** allowlist SSRF em `src/utils/network.ts` + cabeçalhos `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin` e `Permissions-Policy` em `vercel.json` e `public/_headers`.
 
 ---
 
 ## Como Rodar Localmente
 
 ### Pré-requisitos
-- **Node.js 20+** (recomendado 22+ ou 24+) e `npm`
 
-### Instalação e Execução
+- **Node.js 20+** (recomendado 22+) e `npm`
+
+### Passos
 
 ```bash
-# Instalar dependências
+# 1. Instalar dependências
 npm install
 
-# Rodar servidor de desenvolvimento (http://localhost:5173)
-npm run dev
+# 2. (Opcional) Copiar variáveis de ambiente de exemplo
+cp .env.example .env.local
 
-# Checagem de tipos, testes automatizados e build de produção
+# 3. Iniciar servidor de desenvolvimento (http://localhost:5173)
+npm run dev
+```
+
+### Verificação, Testes e Build
+
+```bash
+# Checagem estrita de tipos TypeScript
 npx tsc --noEmit
+
+# Executar suíte de testes unitários e de integração (Vitest + Testing Library)
 npm test
+
+# Gerar build de produção em dist/ (com arquivos .gz e .br)
 npm run build
 
-# Visualizar build de produção (inclui registro do Service Worker PWA)
+# Pré-visualizar o build de produção localmente (inclui Service Worker PWA)
 npm run preview
 ```
 
-### Configuração Opcional de OTP Real com Supabase
-Por padrão o app funciona integralmente offline/local (em modo *sandbox*, o e-mail demo `mariana.silva@grad.ufsc.br` utiliza o código `5739`). Para disparar e-mails OTP reais em produção via Supabase Auth:
+### Modo Offline / Sandbox (`.env.example`)
 
-1. Crie um projeto no Supabase e habilite **Email OTP** (template de 4–6 dígitos).
-2. Configure as variáveis de ambiente antes do `npm run build` / deploy:
+Por padrão, o arquivo `.env.example` traz as variáveis do Supabase vazias e `VITE_ENABLE_DEMO_MODE=false`. Sem `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` configuradas:
 
-```bash
-VITE_SUPABASE_URL=https://seu-projeto.supabase.co
-VITE_SUPABASE_ANON_KEY=sua-chave-anon-publica
-```
+- Em ambiente de **desenvolvimento (`npm run dev`) ou testes (`npm test`)** — controlados por `src/utils/envFlags.ts` — o app opera em **modo sandbox local**, permitindo usar o botão **"Preencher demo UFSC"** (`mariana.silva@grad.ufsc.br`) com código OTP local de 6 dígitos **`573914`**.
+- Em **builds de produção (`npm run build`)**, o modo demo/sandbox é automaticamente bloqueado (`IS_DEMO_ALLOWED === false`, salvo se `VITE_ENABLE_DEMO_MODE=true` for definido explicitamente), exigindo backend Supabase válido em HTTPS.
 
 ---
 
-## Como Instalar como PWA no Celular
+## Deploy em Produção (Vercel + Supabase)
 
-Dentro do aplicativo, acesse **Perfil → Instalar app no celular (PWA)** (ou **Explorar → Instalar no celular (PWA) → Ver passo a passo**) para abrir o tutorial animado com o guia visual:
+1. **Aplicar as migrations no Supabase** (em ordem):
+   - `supabase/migrations/20261126000001_ilumina_ufsc_production.sql`
+   - `supabase/migrations/20261126000002_phase3_push_and_departures.sql`
+2. **Configurar SMTP, tamanho e template OTP de 6 dígitos no Supabase Auth:**
+   - Configure um provedor SMTP confiável (ex.: Brevo ou Resend) em *Project Settings → Authentication → SMTP* para evitar limites do mailer padrão.
+   - Em *Authentication → Sign In / Providers → Email*, ajuste **Email OTP Length** para **`6`**.
+   - Em *Authentication → Emails*, edite os templates **Confirm sign up** e **Magic link or OTP** (aba *Source*) para exibir `{{ .Token }}` em destaque no corpo do e-mail.
+   - Em *Authentication → URL Configuration*, defina **Site URL** com a URL de produção (`https://ilumina-ufsc.vercel.app`).
+3. **Publicar a Edge Function LGPD (`delete-account`):**
+   - Faça o deploy de `supabase/functions/delete-account/index.ts` (`supabase functions deploy delete-account`), garantindo que `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` estejam configuradas no ambiente da função.
+4. **Configurar as variáveis de ambiente na Vercel:**
+   - **Obrigatórias:**
+     - `VITE_SUPABASE_URL` — URL HTTPS pública do projeto Supabase
+     - `VITE_SUPABASE_ANON_KEY` — chave `anon` pública do Supabase
+     - `VITE_ENABLE_DEMO_MODE=false` — mantém botões e OTP sandbox desativados em produção
+   - **Opcionais (sem nunca expor segredos em `VITE_*`):**
+     - `VITE_APP_NAME` (`"Ilumina UFSC"`), `VITE_CAMPUS` (`"UFSC Trindade"`)
+     - `VITE_MAP_TILE_PROVIDER` / `VITE_MAP_TILE_URL` — tile server HTTPS dedicado com `{z}/{x}/{y}` (caso use MapTiler ou similar)
+     - `VITE_VAPID_PUBLIC_KEY` — chave pública VAPID para assinaturas Web Push
+     - `VITE_ERROR_REPORTING_ENDPOINT` — endpoint HTTPS para envio do beacon zero-PII de erros
+5. **Deploy:** conecte o repositório na Vercel (`Framework Preset: Vite`, build `npm run build`, saída `dist`). Os cabeçalhos de segurança (CSP, HSTS, `Permissions-Policy`, `Cache-Control` para `/sw.js` e `/assets/*`) são aplicados automaticamente via `vercel.json` e `public/_headers`.
 
-- **iPhone / iPad (Safari):** toque em **Compartilhar** (`↗`) → **Adicionar à Tela de Início** → **Adicionar**.
+---
+
+## Instalar como PWA no Celular
+
+O aplicativo detecta automaticamente quando está rodando no navegador comum e exibe o guia visual de instalação (`PwaInstallGateScreen` / `PwaInstallGuideSheet`), também acessível dentro do app em **Perfil → Instalar app no celular (PWA)**:
+
+- **iPhone / iPad (Safari):** toque em **Compartilhar** (`↗`) na barra do Safari → **Adicionar à Tela de Início** → **Adicionar** e abra o aplicativo pelo ícone criado na tela inicial.
 - **Android (Chrome):** toque em **Instalar agora com 1 toque** (quando exibido) ou no menu **`⋮` → Instalar aplicativo**.
 
 ---
 
-## Licença & Uso Acadêmico
+## Aviso de Emergência & Uso Acadêmico
 
-Projeto acadêmico voltado à segurança e mobilidade noturna na **UFSC — Campus Trindade**. Em situações reais de emergência no campus, acione sempre a **Segurança Institucional UFSC `(48) 3721-9555`** ou a **Polícia Militar `190`**.
+Projeto acadêmico voltado à segurança e mobilidade noturna na **UFSC — Campus Trindade**. Os dados de rotas e reportes comunitários auxiliam no planejamento de trajetos, mas não substituem a atenção situacional nem os canais oficiais de atendimento.
 
+> **Em situações reais de emergência no campus:** acione imediatamente a **Segurança Institucional UFSC `(48) 3721-9555`** ou a **Polícia Militar `190`**.
