@@ -48,6 +48,7 @@ import {
   deleteAccountRemote,
   fetchCampusSnapshot,
   fetchCurrentUserProfile,
+  fetchScheduledDepartureRemote,
   isBackendActive,
   joinWalkingGroupRemote,
   leaveWalkingGroupRemote,
@@ -59,10 +60,12 @@ import {
   subscribeCampusRealtime,
   toggleMessageReactionRemote,
   uploadReportEvidenceRemote,
+  upsertScheduledDepartureRemote,
   upsertUserProfile,
   vouchWomanAccountRemote,
   type SafetyAbuseReason,
 } from '../services/campusBackend';
+import { PUSH_OPTIN_STORAGE_KEY } from '../services/pushNotifications';
 import { getCurrentSupabaseUser, signOutUfscAuth } from '../services/ufscOtpAuth';
 import { pickTrioVariant } from '../components/mascot/TrioMascotBadge';
 import { useHaptics } from './useHaptics';
@@ -306,17 +309,42 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         const authUser = await getCurrentSupabaseUser();
         if (disposed) return;
 
-        let activeUserId = authUser?.id;
+        const activeUserId = authUser?.id;
         if (activeUserId) {
-          const profile = await fetchCurrentUserProfile(activeUserId);
-          if (!disposed && profile) {
-            updateState((prev) => ({
-              ...prev,
-              onboardingCompleted: true,
-              selectedBuildings: profile.selectedBuildings,
-              timeSlot: profile.timeSlot,
-              userSession: profile.session,
-            }));
+          const [profile, remoteDeparture] = await Promise.all([
+            fetchCurrentUserProfile(activeUserId),
+            fetchScheduledDepartureRemote(activeUserId).catch(() => null),
+          ]);
+          if (!disposed && (profile || remoteDeparture)) {
+            updateState((prev) => {
+              let nextScheduledDeparture = prev.scheduledDeparture;
+              if (remoteDeparture) {
+                const parsedDeparture = ScheduledDepartureSchema.safeParse(remoteDeparture);
+                if (parsedDeparture.success) {
+                  const localMs = prev.scheduledDeparture?.updatedAt
+                    ? Date.parse(prev.scheduledDeparture.updatedAt)
+                    : 0;
+                  const remoteMs = Date.parse(parsedDeparture.data.updatedAt);
+                  const safeLocalMs = Number.isNaN(localMs) ? 0 : localMs;
+                  const safeRemoteMs = Number.isNaN(remoteMs) ? 0 : remoteMs;
+                  if (!prev.scheduledDeparture || safeRemoteMs > safeLocalMs) {
+                    nextScheduledDeparture = parsedDeparture.data;
+                  }
+                }
+              }
+              return {
+                ...prev,
+                ...(profile
+                  ? {
+                      onboardingCompleted: true,
+                      selectedBuildings: profile.selectedBuildings,
+                      timeSlot: profile.timeSlot,
+                      userSession: profile.session,
+                    }
+                  : {}),
+                ...(nextScheduledDeparture ? { scheduledDeparture: nextScheduledDeparture } : {}),
+              };
+            });
           }
         }
 
@@ -1021,8 +1049,8 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         }).catch(() => {});
       }
 
-      // Simulação de resposta automática APENAS sem backend e quando demo está liberada (nunca em PROD real)
-      if (!isBackendActive() && IS_DEMO_ALLOWED && channelEntity) {
+      // Simulação de resposta automática APENAS em testes ou sem backend (nunca em PROD real)
+      if ((IS_TEST_ENV || !isBackendActive()) && IS_DEMO_ALLOWED && channelEntity) {
         const pool =
           channelEntity.members && channelEntity.members.length > 0
             ? channelEntity.members.map((m) => ({ id: m.id, name: m.name }))
@@ -1534,6 +1562,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(CAMPUS_STORAGE_KEY);
+        window.localStorage.removeItem(PUSH_OPTIN_STORAGE_KEY);
       }
     } catch {
       // Ignore storage removal errors in restricted webviews
@@ -1566,6 +1595,14 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         ...prev,
         scheduledDeparture: validation.data,
       }));
+      const uid = stateRef.current.userSession?.userId;
+      if (!IS_TEST_ENV && isBackendActive() && uid) {
+        void upsertScheduledDepartureRemote(
+          uid,
+          validation.data.time,
+          validation.data.updatedAt
+        ).catch(() => {});
+      }
       haptics.trigger('success');
       return { success: true };
     },

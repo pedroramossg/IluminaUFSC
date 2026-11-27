@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react'
 import L from 'leaflet';
 import { Zap, AlertTriangle, Flame, X } from 'lucide-react';
 import { pickTrioVariant, type TrioVariant } from '../mascot/TrioMascotBadge';
+import { resolveMapTileConfig } from '../../utils/mapTiles';
 import type {
   CampusNode,
   CampusNodeCategory,
@@ -55,12 +56,6 @@ export interface CampusMapProps {
   onSelectPost: (post: LampPost | null) => void;
   onSelectCompanion?: (companionId: string) => void;
 }
-
-const TILE_URLS = {
-  osm: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  satellite:
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-} as const;
 
 const LANDMARK_CATEGORY_DOT: Record<CampusNodeCategory, string> = {
   centro: 'bg-[#2563EB]',
@@ -630,6 +625,8 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
   const [tilesOffline, setTilesOffline] = useState(false);
   const [, setProjectionVersion] = useState(0);
 
+  const tileConfig = useMemo(() => resolveMapTileConfig(mapStyle), [mapStyle]);
+
   const darkEdgeIds = useMemo(() => {
     const ids = new Set<string>();
     for (const edge of UFSC_EDGES) {
@@ -732,41 +729,18 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
     };
   }, []);
 
-  // Switch tile layer cleanly between OSM vector tiles (day/night styled via CSS pane) and Esri World Imagery
+  // Switch tile layer cleanly between configured provider / OSM fallback and Esri World Imagery
   useEffect(() => {
     const map = leafletMapRef.current;
     if (!map) return;
 
-    if (tileLayerRef.current) {
-      try {
-        tileLayerRef.current.off();
-        tileLayerRef.current.remove();
-      } catch {
-        // ignore cleanup errors
-      }
-      tileLayerRef.current = null;
-    }
+    let cancelled = false;
+    let activeLayer: L.TileLayer | null = null;
+    let customErrorCount = 0;
+    let hasTileLoaded = false;
+    let swappedToFallback = false;
 
-    setTilesOffline(false);
-
-    const tileUrl = mapStyle === 'satellite' ? TILE_URLS.satellite : TILE_URLS.osm;
-
-    try {
-      const layer = L.tileLayer(tileUrl, {
-        maxZoom: 19,
-        subdomains: 'abc',
-        crossOrigin: 'anonymous',
-      });
-
-      layer.on('tileerror', () => setTilesOffline(true));
-      layer.on('tileload', () => setTilesOffline(false));
-      layer.addTo(map);
-      tileLayerRef.current = layer;
-    } catch {
-      setTilesOffline(true);
-    }
-
-    return () => {
+    const cleanupCurrentLayer = () => {
       if (tileLayerRef.current) {
         try {
           tileLayerRef.current.off();
@@ -776,8 +750,82 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
         }
         tileLayerRef.current = null;
       }
+      if (activeLayer) {
+        try {
+          activeLayer.off();
+          activeLayer.remove();
+        } catch {
+          // ignore cleanup errors
+        }
+        activeLayer = null;
+      }
     };
-  }, [mapStyle]);
+
+    const mountLayer = (tileUrl: string, isFallbackPass: boolean) => {
+      cleanupCurrentLayer();
+      if (cancelled) return;
+
+      const layer = L.tileLayer(tileUrl, {
+        maxZoom: 19,
+        subdomains: 'abc',
+        crossOrigin: 'anonymous',
+      });
+
+      layer.on('tileload', () => {
+        if (cancelled) return;
+        hasTileLoaded = true;
+        setTilesOffline(false);
+      });
+
+      layer.on('tileerror', () => {
+        if (cancelled) return;
+        if (
+          !isFallbackPass &&
+          tileConfig.isCustomProvider &&
+          !hasTileLoaded &&
+          !swappedToFallback
+        ) {
+          customErrorCount += 1;
+          if (customErrorCount >= 2) {
+            swappedToFallback = true;
+            try {
+              mountLayer(tileConfig.fallbackUrl, true);
+            } catch {
+              setTilesOffline(true);
+            }
+          }
+          return;
+        }
+        setTilesOffline(true);
+      });
+
+      layer.addTo(map);
+      activeLayer = layer;
+      tileLayerRef.current = layer;
+    };
+
+    setTilesOffline(false);
+
+    try {
+      mountLayer(tileConfig.primaryUrl, !tileConfig.isCustomProvider);
+    } catch {
+      if (tileConfig.isCustomProvider && tileConfig.fallbackUrl !== tileConfig.primaryUrl) {
+        try {
+          swappedToFallback = true;
+          mountLayer(tileConfig.fallbackUrl, true);
+        } catch {
+          setTilesOffline(true);
+        }
+      } else {
+        setTilesOffline(true);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      cleanupCurrentLayer();
+    };
+  }, [tileConfig]);
 
   // Sync local GeoJSON footprint, walkways, routes, dark zones, and active pole halos inside Leaflet
   useEffect(() => {
@@ -1037,7 +1085,7 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
       data-testid="campus-map"
       data-night={String(isNightMap)}
       data-map-style={mapStyle}
-      className={`relative w-full h-full overflow-hidden select-none transition-colors duration-300 ${
+      className={`relative isolate w-full h-full overflow-hidden select-none transition-colors duration-300 ${
         isNightMap ? 'bg-[#0A0A0A] text-[#F8FAFC]' : 'bg-[#EEF3F9] text-[#0F172A]'
       }`}
     >
@@ -1176,6 +1224,21 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[#2563EB]" />
           <span>Centros</span>
         </span>
+      </div>
+
+      {/* Discreet Tile Attribution / Offline Vector Status Badge */}
+      <div
+        data-testid="map-tile-attribution"
+        className={`pointer-events-none absolute left-3 z-[450] px-2 py-0.5 rounded-full text-[10px] font-medium tracking-tight border backdrop-blur-md transition-colors duration-200 ${
+          isNightMap
+            ? 'bg-[#0A0A0A]/70 text-[#CBD5E1]/90 border-white/10'
+            : 'bg-white/75 text-[#334155]/90 border-[#CBD5E1]/70'
+        }`}
+        style={{
+          bottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 192px)',
+        }}
+      >
+        {tilesOffline ? 'Mapa vetorial offline • UFSC' : tileConfig.attribution}
       </div>
 
       {/* Compact Lamp Post Status Summary Callout (Opaque Surface) */}

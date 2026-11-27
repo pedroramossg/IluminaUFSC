@@ -10,20 +10,53 @@ const ALLOWED_HTTPS_HOSTNAMES = new Set([
   'c.basemaps.cartocdn.com',
   'd.basemaps.cartocdn.com',
   'server.arcgisonline.com',
+  'api.maptiler.com',
 ]);
 
-function getConfiguredSupabaseHost(): string | null {
-  const rawUrl = (import.meta as unknown as { env?: { VITE_SUPABASE_URL?: string } })
-    .env?.VITE_SUPABASE_URL?.trim();
-  if (!rawUrl) return null;
+interface ConfiguredNetworkEnv {
+  VITE_SUPABASE_URL?: string;
+  VITE_MAP_TILE_URL?: string;
+  VITE_ERROR_REPORTING_ENDPOINT?: string;
+}
+
+/**
+ * Extracts a validated HTTPS, non-private hostname from a configured env URL or tile template.
+ */
+export function getConfiguredEnvHost(rawUrl?: string): string | null {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed || isControlOrBackslashPresent(trimmed)) return null;
+  const candidate = trimmed
+    .replace(/\{s\}/g, 'a')
+    .replace(/\{z\}/g, '0')
+    .replace(/\{x\}/g, '0')
+    .replace(/\{y\}/g, '0');
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(candidate);
     if (parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.port && parsed.port !== '443') return null;
     const host = parsed.hostname.toLowerCase();
     return isPrivateOrLoopbackHost(host) ? null : host;
   } catch {
     return null;
   }
+}
+
+function getConfiguredAllowedHosts(): Set<string> {
+  const env = import.meta.env as ConfiguredNetworkEnv | undefined;
+  const hosts = new Set<string>();
+  const candidates = [
+    env?.VITE_SUPABASE_URL,
+    env?.VITE_MAP_TILE_URL,
+    env?.VITE_ERROR_REPORTING_ENDPOINT,
+  ];
+  for (const raw of candidates) {
+    const host = getConfiguredEnvHost(raw);
+    if (host) {
+      hosts.add(host);
+    }
+  }
+  return hosts;
 }
 
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -74,8 +107,19 @@ function isControlOrBackslashPresent(rawUrl: string): boolean {
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
   const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (lower === 'localhost' || lower.endsWith('.localhost') || lower === '::1') {
+  if (
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    lower.endsWith('.local') ||
+    lower === '::1' ||
+    lower === '::'
+  ) {
     return true;
+  }
+  if (lower.includes(':')) {
+    if (lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:')) {
+      return true;
+    }
   }
   // Reject IPv4 loopback, link-local (169.254.0.0/16 metadata), RFC1918, and CGNAT
   if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) {
@@ -93,7 +137,7 @@ function isPrivateOrLoopbackHost(hostname: string): boolean {
 /**
  * Validates URL against Zero-Trust allowlist:
  * - Same-origin relative path starting with `/` (never `//` or `/\`)
- * - `https://` URL matching exact allowed hostnames (`tile.openstreetmap.org`, `a/b/c.tile.openstreetmap.org`, `server.arcgisonline.com`)
+ * - `https://` URL matching exact allowed hostnames (`tile.openstreetmap.org`, `a/b/c.tile.openstreetmap.org`, `api.maptiler.com`, `server.arcgisonline.com`) or configured HTTPS env hosts
  * Rejects HTTP, private/metadata IPs, embedded credentials, `javascript:`, `data:`, `blob:`, `file:`.
  */
 export function assertSafeFetchUrl(rawUrl: string): string {
@@ -152,8 +196,8 @@ export function assertSafeFetchUrl(rawUrl: string): string {
     throw new Error(`Host privado/loopback bloqueado (${hostname}).`);
   }
 
-  const supabaseHost = getConfiguredSupabaseHost();
-  if (!ALLOWED_HTTPS_HOSTNAMES.has(hostname) && hostname !== supabaseHost) {
+  const configuredHosts = getConfiguredAllowedHosts();
+  if (!ALLOWED_HTTPS_HOSTNAMES.has(hostname) && !configuredHosts.has(hostname)) {
     throw new Error(`Host não autorizado pela allowlist Zero-Trust: ${hostname}`);
   }
 

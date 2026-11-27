@@ -1,11 +1,15 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { X } from 'lucide-react';
 import { CampusStoreProvider, useCampusStore } from './hooks/useCampusStore';
 import { useHaptics } from './hooks/useHaptics';
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion';
 import { usePwaStandalone } from './hooks/usePwaStandalone';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { FloatingTabBar, TabId } from './components/ui/FloatingTabBar';
+import { LiquidGlassSurface } from './components/ui/LiquidGlassSurface';
 import { TabSkeleton } from './components/ui/Skeleton';
+import { initErrorMonitor } from './utils/errorMonitor';
 import { initPerfObservers } from './utils/perfMonitor';
 import { isStudioFrameMode, isStudioInnerMode } from './utils/studioMode';
 import type { PersistedCampusState } from './types/campus';
@@ -82,6 +86,7 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [showWelcomeBack, setShowWelcomeBack] = useState<boolean>(onboardingCompleted);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [swUpdate, setSwUpdate] = useState<{ applyUpdate?: () => void } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const profileTriggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -89,13 +94,33 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
 
   useEffect(() => {
     const cleanupObservers = initPerfObservers();
+    const cleanupErrorMonitor = initErrorMonitor();
     return () => {
       cleanupObservers();
+      cleanupErrorMonitor();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSwUpdate = (event: Event) => {
+      const customEvent = event as CustomEvent<{ applyUpdate?: () => void } | undefined>;
+      setSwUpdate({ applyUpdate: customEvent.detail?.applyUpdate });
+    };
+    window.addEventListener('ilumina-sw-update', handleSwUpdate);
+    return () => {
+      window.removeEventListener('ilumina-sw-update', handleSwUpdate);
+    };
+  }, []);
+
+  const handleApplySwUpdate = useCallback(() => {
+    const apply = swUpdate?.applyUpdate;
+    setSwUpdate(null);
+    apply?.();
+  }, [swUpdate]);
 
   useEffect(() => {
     if (!onboardingCompleted) {
@@ -136,6 +161,65 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
     return activeReports + burnedPosts;
   }, [reports, posts]);
 
+  const isMapTab = activeTab === 'mapa';
+  const isDarkSurface = darkMode || (isMapTab && isNightMap);
+
+  const renderSwUpdatePill = (darkPill: boolean) => {
+    if (!swUpdate) return null;
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed inset-x-4 z-[56] pointer-events-none flex justify-center"
+        style={{
+          bottom:
+            'calc(max(1rem, calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem)) + 4.5rem)',
+        }}
+      >
+        <LiquidGlassSurface
+          variant="pill"
+          dark={darkPill}
+          className="pointer-events-auto pl-3.5 pr-1.5 py-1 inline-flex items-center gap-2 max-w-md"
+        >
+          <span
+            aria-hidden="true"
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              darkPill
+                ? 'bg-[#5EC2F3] shadow-[0_0_8px_rgba(94,194,243,0.55)]'
+                : 'bg-[#2563EB] shadow-[0_0_8px_rgba(37,99,235,0.45)]'
+            }`}
+          />
+          <span className="text-xs sm:text-sm font-medium leading-snug">
+            Nova versão disponível
+          </span>
+          <button
+            type="button"
+            onClick={handleApplySwUpdate}
+            className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-all duration-150 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              darkPill
+                ? 'bg-[#5EC2F3] text-[#0F172A] hover:bg-[#87D7FA] focus-visible:outline-[#5EC2F3]'
+                : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] focus-visible:outline-[#2563EB]'
+            }`}
+          >
+            Atualizar
+          </button>
+          <button
+            type="button"
+            onClick={() => setSwUpdate(null)}
+            aria-label="Fechar aviso de atualização"
+            className={`min-w-[44px] min-h-[44px] rounded-full inline-flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              darkPill
+                ? 'text-[#9BB0C1] hover:text-[#E5E4E2] hover:bg-white/10 focus-visible:outline-[#5EC2F3]'
+                : 'text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-black/5 focus-visible:outline-[#2563EB]'
+            }`}
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </LiquidGlassSurface>
+      </div>
+    );
+  };
+
   if (!isStandalone) {
     return (
       <main className="min-h-screen bg-[var(--bg-grouped)] text-[var(--label-primary)]">
@@ -148,6 +232,7 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
             onNotify={notify}
           />
         </Suspense>
+        {renderSwUpdatePill(darkMode)}
       </main>
     );
   }
@@ -163,6 +248,7 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
             }}
           />
         </Suspense>
+        {renderSwUpdatePill(darkMode)}
       </main>
     );
   }
@@ -181,12 +267,10 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
             }}
           />
         </Suspense>
+        {renderSwUpdatePill(darkMode)}
       </main>
     );
   }
-
-  const isMapTab = activeTab === 'mapa';
-  const isDarkSurface = darkMode || (isMapTab && isNightMap);
 
   return (
     <div
@@ -317,6 +401,8 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
         alertCount={alertCount}
         dark={isDarkSurface}
       />
+
+      {renderSwUpdatePill(isDarkSurface)}
     </div>
   );
 }
@@ -329,23 +415,27 @@ export function App({ initialState, forcePwaMode }: AppProps) {
 
   if (forcePwaMode === undefined && isStudioFrameMode(search)) {
     return (
-      <Suspense fallback={<TabSkeleton label="Preparando mockup iPhone..." />}>
-        <StudioIphoneStage />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<TabSkeleton label="Preparando mockup iPhone..." />}>
+          <StudioIphoneStage />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
   const studioInner = isStudioInnerMode(search);
 
   return (
-    <CampusStoreProvider initialState={initialState}>
-      <AppShell forcePwaMode={forcePwaMode} />
-      {studioInner && (
-        <Suspense fallback={null}>
-          <StudioTouchOverlay />
-        </Suspense>
-      )}
-    </CampusStoreProvider>
+    <ErrorBoundary>
+      <CampusStoreProvider initialState={initialState}>
+        <AppShell forcePwaMode={forcePwaMode} />
+        {studioInner && (
+          <Suspense fallback={null}>
+            <StudioTouchOverlay />
+          </Suspense>
+        )}
+      </CampusStoreProvider>
+    </ErrorBoundary>
   );
 }
 

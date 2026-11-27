@@ -1,5 +1,6 @@
-import React, { useCallback, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
+  Bell,
   Building2,
   ChevronDown,
   Clock,
@@ -17,6 +18,12 @@ import { UFSC_LANDMARKS } from '../../data/ufscTrindade';
 import { UfscEmailSchema } from '../../security/schemas';
 import { getWomenSpaceEligibility } from '../../security/genderGuard';
 import { IS_DEMO_ALLOWED } from '../../utils/envFlags';
+import {
+  getActivePushStatus,
+  getNotificationPermission,
+  subscribeToPushNotifications,
+  unsubscribeFromPushNotifications,
+} from '../../services/pushNotifications';
 import { ArcBottomSheet } from '../ui/ArcBottomSheet';
 import { SfIcon } from '../ui/SfIcon';
 import { DropletMascot } from '../mascot/DropletMascot';
@@ -77,6 +84,27 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({
   const [isVouching, setIsVouching] = useState(false);
   const [vouchFeedback, setVouchFeedback] = useState<string | null>(null);
   const [vouchError, setVouchError] = useState<string | null>(null);
+
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermission()
+  );
+  const [isUpdatingPush, setIsUpdatingPush] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void getActivePushStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setPushEnabled((prev) => (prev === status.enabled ? prev : status.enabled));
+        setPushPermission((prev) => (prev === status.permission ? prev : status.permission));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   const handleClose = useCallback(() => {
     setConfirmReset(false);
@@ -173,6 +201,35 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({
     }
   };
 
+  const handleTogglePush = async () => {
+    if (isUpdatingPush) return;
+    setIsUpdatingPush(true);
+    try {
+      if (pushEnabled) {
+        await unsubscribeFromPushNotifications(userSession?.userId);
+        setPushEnabled(false);
+        setPushPermission(getNotificationPermission());
+        onNotify?.('Notificações push desativadas.');
+      } else {
+        const result = await subscribeToPushNotifications(userSession?.userId);
+        setPushPermission(getNotificationPermission());
+        if (result.success) {
+          setPushEnabled(true);
+          onNotify?.(
+            result.mode === 'web-push'
+              ? 'Notificações push ativadas para grupos e alertas.'
+              : 'Notificações ativadas neste aparelho.'
+          );
+        } else {
+          setPushEnabled(false);
+          onNotify?.(result.error ?? 'Não foi possível ativar as notificações.');
+        }
+      }
+    } finally {
+      setIsUpdatingPush(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     if (isDeletingAccount) return;
     setDeleteError(null);
@@ -191,6 +248,9 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({
         );
         return;
       }
+      await unsubscribeFromPushNotifications().catch(() => {});
+      setPushEnabled(false);
+      setPushPermission(getNotificationPermission());
       setConfirmDeleteAccount(false);
       onNotify?.('Sua conta e dados pessoais foram excluídos conforme a LGPD.');
       onClose();
@@ -477,6 +537,35 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({
               aria-label="Feedback tátil (hápticos)"
               onClick={() => setHapticsEnabled(!hapticsEnabled)}
               className={`min-w-[52px] min-h-[44px] px-1.5 inline-flex items-center rounded-full active:scale-[0.97] transition-all cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${hapticsEnabled ? 'bg-[#2563EB] justify-end' : 'bg-[#64748B]/40 justify-start'
+                }`}
+            >
+              <span className="w-7 h-7 rounded-full bg-white shadow-xs transition-transform" />
+            </button>
+          </div>
+
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Bell className="w-4 h-4 text-[var(--accent-primary)] shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[var(--label-primary)]">
+                  Notificações Push
+                </p>
+                <p className="text-xs text-[var(--label-secondary)] truncate">
+                  {pushPermission === 'denied'
+                    ? 'Bloqueado nos Ajustes do aparelho'
+                    : 'Alertas de grupos e postes próximos'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pushEnabled}
+              aria-label="Notificações Push"
+              disabled={isUpdatingPush}
+              onClick={() => void handleTogglePush()}
+              className={`min-w-[52px] min-h-[44px] px-1.5 inline-flex items-center rounded-full active:scale-[0.97] transition-all cursor-pointer shrink-0 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${pushEnabled ? 'bg-[#2563EB] justify-end' : 'bg-[#64748B]/40 justify-start'
                 }`}
             >
               <span className="w-7 h-7 rounded-full bg-white shadow-xs transition-transform" />
