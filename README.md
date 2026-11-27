@@ -1,6 +1,6 @@
 <div align="center">
   <img src="src/assets/ufsc-logo.webp" alt="Universidade Federal de Santa Catarina (UFSC)" width="88" />
-  <h1>RuaEscura — UFSC Campus Trindade</h1>
+  <h1>Ilumina — UFSC</h1>
   <p>
     <strong>Caminhe pela UFSC no claro.</strong><br />
     Navegação noturna inteligente por corredores iluminados, monitoramento colaborativo de postes via QR Code e grupos de caminhada verificados no Campus Trindade.
