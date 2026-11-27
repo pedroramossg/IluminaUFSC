@@ -429,8 +429,20 @@ export const ExploreTab: React.FC<ExploreTabProps> = ({
   return (
     <section
       aria-label="Explorar campus UFSC Trindade"
-      className="min-h-screen bg-[var(--bg-grouped)] text-[var(--label-primary)] pb-28"
+      className="relative min-h-screen bg-[var(--bg-grouped)] text-[var(--label-primary)] pb-28"
     >
+      {/* Top overscroll bleed extension matching the hero top stop so iOS pull-down / Dynamic Island shows zero black strip */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 -top-64 h-64 transition-colors duration-300"
+        style={{
+          backgroundColor: darkMode
+            ? '#0D1620'
+            : routeMood.tone === 'danger'
+              ? 'var(--hero-danger-start)'
+              : 'var(--hero-sky-start)',
+        }}
+      />
       {/* Collapsed Compact Liquid Glass Bar (shown only when scrolled past 64px) */}
       {isScrolled && (
         <div
