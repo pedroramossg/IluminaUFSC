@@ -1,11 +1,20 @@
+import type { User } from '@supabase/supabase-js';
+import { z } from 'zod';
 import { UfscEmailSchema } from '../security/schemas';
+import type { WomenSpaceStatus } from '../types/campus';
+import { IS_DEMO_ALLOWED, isDemoModeAllowed } from '../utils/envFlags';
+import { getSupabaseClient } from './supabaseClient';
 
+export const OTP_CODE_LENGTH = 6;
 export const DEMO_UFSC_EMAIL = 'mariana.silva@grad.ufsc.br';
-export const DEMO_OTP_CODE = '5739';
+export const DEMO_OTP_CODE = '573914';
 
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const MAX_VERIFY_ATTEMPTS = 5;
-const REQUEST_TIMEOUT_MS = 5000;
+const UNAVAILABLE_AUTH_ERROR =
+  'Autenticação institucional indisponível no momento. Configure o servidor de verificação @ufsc.br.';
+
+const WomenSpaceStatusSchema = z.enum(['none', 'pending', 'verified', 'revoked']);
 
 export interface OtpChallenge {
   email: string;
@@ -13,6 +22,16 @@ export interface OtpChallenge {
   mode: 'supabase' | 'sandbox';
   expiresAt: number;
   devCodeHint?: string;
+}
+
+export interface OtpVerifyResult {
+  verified: true;
+  mode: 'supabase' | 'sandbox';
+  email: string;
+  userId?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  womenSpaceStatus?: WomenSpaceStatus;
 }
 
 interface SandboxChallengeRecord {
@@ -23,6 +42,10 @@ interface SandboxChallengeRecord {
 }
 
 const sandboxChallenges = new Map<string, SandboxChallengeRecord>();
+
+function canUseSandboxOtp(): boolean {
+  return IS_DEMO_ALLOWED && isDemoModeAllowed();
+}
 
 /**
  * Masks an email address for UI confirmation while keeping institutional domain legible.
@@ -35,52 +58,6 @@ export function maskEmail(email: string): string {
   return `${local.slice(0, 3)}***@${domain}`;
 }
 
-function isPrivateOrLocalHostname(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (lower === 'localhost' || lower.endsWith('.localhost') || lower === '::1') {
-    return true;
-  }
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) {
-    const [a, b] = lower.split('.').map(Number);
-    return (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    );
-  }
-  return false;
-}
-
-interface SupabaseEnvConfig {
-  baseUrl: string;
-  anonKey: string;
-}
-
-function getSupabaseEnvConfig(): SupabaseEnvConfig | null {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const rawUrl = env?.VITE_SUPABASE_URL?.trim();
-  const anonKey = env?.VITE_SUPABASE_ANON_KEY?.trim();
-
-  if (!rawUrl || !anonKey) return null;
-
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' || isPrivateOrLocalHostname(parsed.hostname)) {
-      return null;
-    }
-    return {
-      baseUrl: parsed.origin,
-      anonKey,
-    };
-  } catch {
-    return null;
-  }
-}
-
 function generateSecureOtpCode(email: string): string {
   if (email === DEMO_UFSC_EMAIL) {
     return DEMO_OTP_CODE;
@@ -89,34 +66,11 @@ function generateSecureOtpCode(email: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
     const bytes = new Uint32Array(1);
     crypto.getRandomValues(bytes);
-    const num = 1000 + (bytes[0] % 9000);
+    const num = 100000 + (bytes[0] % 900000);
     return String(num);
   }
 
   return DEMO_OTP_CODE;
-}
-
-async function fetchSupabaseOtp(
-  config: SupabaseEnvConfig,
-  path: string,
-  payload: Record<string, unknown>
-): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-  try {
-    return await fetch(`${config.baseUrl}${path}`, {
-      method: 'POST',
-      headers: {
-        apikey: config.anonKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 /**
@@ -127,22 +81,23 @@ export function clearOtpChallenges(): void {
 }
 
 /**
- * Dispatches a 4-digit verification OTP to a validated `@ufsc.br` email address.
- * Uses real Supabase Auth HTTP endpoint when `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY`
- * are configured; falls back cleanly to local cryptographic sandbox challenge otherwise.
+ * Dispatches a 6-digit verification OTP to a validated `@ufsc.br` email address.
+ * Uses real Supabase Auth when configured; sandbox fallback is strictly disabled in production.
  */
 export async function sendUfscOtpCode(rawEmail: string): Promise<OtpChallenge> {
   const email = UfscEmailSchema.parse(rawEmail);
   const expiresAt = Date.now() + CHALLENGE_TTL_MS;
-  const supabase = getSupabaseEnvConfig();
+  const supabase = getSupabaseClient();
 
   if (supabase) {
-    const response = await fetchSupabaseOtp(supabase, '/auth/v1/otp', {
+    const { error } = await supabase.auth.signInWithOtp({
       email,
-      create_user: true,
+      options: {
+        shouldCreateUser: true,
+      },
     });
 
-    if (!response.ok) {
+    if (error) {
       throw new Error('Não foi possível enviar o código pelo servidor. Tente novamente em instantes.');
     }
 
@@ -154,6 +109,11 @@ export async function sendUfscOtpCode(rawEmail: string): Promise<OtpChallenge> {
     };
   }
 
+  if (!canUseSandboxOtp()) {
+    throw new Error(UNAVAILABLE_AUTH_ERROR);
+  }
+
+  // shortcut: modo sandbox gera código local 6 dígitos apenas quando IS_DEMO_ALLOWED=true (test/dev), remover se dev usar Supabase local
   const code = generateSecureOtpCode(email);
   sandboxChallenges.set(email, {
     email,
@@ -172,35 +132,67 @@ export async function sendUfscOtpCode(rawEmail: string): Promise<OtpChallenge> {
 }
 
 /**
- * Verifies a 4-digit OTP code against Supabase Auth or active local sandbox challenge.
+ * Verifies a 6-digit OTP code against Supabase Auth (preserving JWT/userId) or local sandbox.
  */
 export async function verifyUfscOtpCode(
   rawEmail: string,
   rawCode: string
-): Promise<{ verified: true; mode: 'supabase' | 'sandbox'; email: string }> {
+): Promise<OtpVerifyResult> {
   const email = UfscEmailSchema.parse(rawEmail);
-  const code = rawCode.replace(/\D/g, '').slice(0, 6);
+  const code = rawCode.replace(/\D/g, '').slice(0, OTP_CODE_LENGTH);
 
-  if (code.length !== 4 && !getSupabaseEnvConfig()) {
-    throw new Error('Digite os 4 dígitos do código enviado para o seu e-mail UFSC.');
+  if (code.length !== OTP_CODE_LENGTH) {
+    throw new Error(`Digite os ${OTP_CODE_LENGTH} dígitos do código enviado para o seu e-mail UFSC.`);
   }
 
-  const supabase = getSupabaseEnvConfig();
+  const supabase = getSupabaseClient();
   if (supabase) {
-    if (code.length < 4) {
-      throw new Error('Código incompleto. Digite os dígitos recebidos no e-mail.');
-    }
-    const response = await fetchSupabaseOtp(supabase, '/auth/v1/verify', {
+    const { data, error } = await supabase.auth.verifyOtp({
       email,
       token: code,
       type: 'email',
     });
 
-    if (!response.ok) {
+    if (error) {
       throw new Error('Código inválido ou expirado. Confira seu e-mail UFSC ou solicite um novo.');
     }
 
-    return { verified: true, mode: 'supabase', email };
+    const userId = data.user?.id;
+    const accessToken = data.session?.access_token;
+    const refreshToken = data.session?.refresh_token;
+
+    if (!userId || !accessToken) {
+      throw new Error('Sessão institucional não retornada pelo servidor. Solicite um novo código.');
+    }
+
+    let womenSpaceStatus: WomenSpaceStatus | undefined;
+    try {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('women_space_status')
+        .eq('id', userId)
+        .maybeSingle();
+      const parsedStatus = WomenSpaceStatusSchema.safeParse(profile?.women_space_status);
+      if (parsedStatus.success) {
+        womenSpaceStatus = parsedStatus.data;
+      }
+    } catch {
+      // Perfil pode ainda não existir no primeiro acesso antes do upsertUserProfile
+    }
+
+    return {
+      verified: true,
+      mode: 'supabase',
+      email,
+      userId,
+      accessToken,
+      refreshToken,
+      ...(womenSpaceStatus ? { womenSpaceStatus } : {}),
+    };
+  }
+
+  if (!canUseSandboxOtp()) {
+    throw new Error(UNAVAILABLE_AUTH_ERROR);
   }
 
   const record = sandboxChallenges.get(email);
@@ -220,10 +212,37 @@ export async function verifyUfscOtpCode(
 
   if (code !== record.code) {
     record.attempts += 1;
-    throw new Error('Código incorreto. Confira os 4 dígitos e tente novamente.');
+    throw new Error(`Código incorreto. Confira os ${OTP_CODE_LENGTH} dígitos e tente novamente.`);
   }
 
   sandboxChallenges.delete(email);
   return { verified: true, mode: 'sandbox', email };
+}
+
+/**
+ * Signs out the active Supabase Auth session if configured.
+ */
+export async function signOutUfscAuth(): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { error } = await supabase.auth.signOut();
+  if (error) {
+    throw new Error('Não foi possível encerrar a sessão institucional com segurança.');
+  }
+}
+
+/**
+ * Returns the currently authenticated Supabase user from the persisted JWT session, or `null`.
+ */
+export async function getCurrentSupabaseUser(): Promise<User | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) return null;
+    return data.user;
+  } catch {
+    return null;
+  }
 }
 

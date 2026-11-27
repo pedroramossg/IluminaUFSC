@@ -12,6 +12,20 @@ const ALLOWED_HTTPS_HOSTNAMES = new Set([
   'server.arcgisonline.com',
 ]);
 
+function getConfiguredSupabaseHost(): string | null {
+  const rawUrl = (import.meta as unknown as { env?: { VITE_SUPABASE_URL?: string } })
+    .env?.VITE_SUPABASE_URL?.trim();
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    return isPrivateOrLoopbackHost(host) ? null : host;
+  } catch {
+    return null;
+  }
+}
+
 const DEFAULT_TIMEOUT_MS = 5000;
 const MAX_CACHE_ENTRIES = 100;
 
@@ -138,7 +152,8 @@ export function assertSafeFetchUrl(rawUrl: string): string {
     throw new Error(`Host privado/loopback bloqueado (${hostname}).`);
   }
 
-  if (!ALLOWED_HTTPS_HOSTNAMES.has(hostname)) {
+  const supabaseHost = getConfiguredSupabaseHost();
+  if (!ALLOWED_HTTPS_HOSTNAMES.has(hostname) && hostname !== supabaseHost) {
     throw new Error(`Host não autorizado pela allowlist Zero-Trust: ${hostname}`);
   }
 

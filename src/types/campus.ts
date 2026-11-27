@@ -42,6 +42,8 @@ export type ReportCategory = 'iluminacao' | 'assedio' | 'suspeito' | 'manutencao
 
 export type ReportStatus = 'pendente' | 'em_analise' | 'resolvido';
 
+export type WomenSpaceStatus = 'none' | 'pending' | 'verified' | 'revoked';
+
 export interface IncidentReport {
   id: string;
   category: ReportCategory;
@@ -52,6 +54,8 @@ export interface IncidentReport {
   createdAt: string;
   status: ReportStatus;
   photoThumbnailUrl?: string;
+  photoStoragePath?: string;
+  reportedAbuseCount?: number;
 }
 
 export type RouteMode = 'brightest' | 'fastest';
@@ -92,6 +96,11 @@ export interface CompanionMatch {
   meetingPoint?: string;
   maxSeats?: number;
   ufscEmail?: string;
+  userId?: string;
+  creatorId?: string;
+  inviteToken?: string;
+  blockedMemberIds?: string[];
+  womenSpaceStatus?: WomenSpaceStatus;
 }
 
 export interface ChatMessage {
@@ -106,10 +115,14 @@ export interface ChatMessage {
 
 export interface GovBrSession {
   name: string;
-  cpfMasked: string;
+  cpfMasked?: string;
   affiliation: string;
   verifiedAt: string;
   ufscEmail?: string;
+  userId?: string;
+  womenSpaceStatus?: WomenSpaceStatus;
+  lgpdAcceptedAt?: string;
+  lgpdTermsVersion?: string;
 }
 
 export interface PersistedCampusState {
@@ -133,4 +146,6 @@ export interface PersistedCampusState {
     time: string;
     updatedAt: string;
   };
+  blockedUserIds?: string[];
+  vouchedEmails?: string[];
 }

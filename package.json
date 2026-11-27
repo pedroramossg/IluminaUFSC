@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",
+    "@supabase/supabase-js": "^2.119.2",
     "framer-motion": "^14.14.0",
+    "jsqr": "^1.4.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.16.0",
     "motion": "^12.4.7",
