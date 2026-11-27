@@ -1,47 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 192 192" fill="none">
-  <rect width="192" height="192" fill="#0E131F" />
-  <circle cx="154" cy="28" r="76" fill="url(#coolFlare)" opacity="0.55" />
-  <circle cx="30" cy="170" r="68" fill="url(#warmFlare)" opacity="0.45" />
-  <circle cx="62" cy="50" r="32" fill="url(#starGlow)" opacity="0.6" />
-  <path
-    d="M61 24C63 39 71 47 86 49C71 51 63 59 61 74C59 59 51 51 36 49C51 47 59 39 61 24Z"
-    fill="url(#starFill)"
-  />
-  <rect x="54" y="82" width="14" height="44" fill="#FFFFFF" />
-  <rect x="78" y="64" width="14" height="62" fill="#FFFFFF" />
-  <path
-    d="M102 82H116V106C116 112 119 115 125 115C131 115 134 112 134 106V82H148V106C148 120 139 128 125 128C111 128 102 120 102 106V82Z"
-    fill="#FFFFFF"
-  />
-  <text
-    x="96"
-    y="162"
-    text-anchor="middle"
-    fill="#FFFFFF"
-    font-family="Inter, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif"
-    font-size="31"
-    font-weight="800"
-    letter-spacing="1.5"
-  >
-    UFSC
-  </text>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1024 1024" fill="none">
+  <rect width="1024" height="1024" fill="#0B1120" />
+  <g >
+    
   <defs>
-    <radialGradient id="coolFlare" cx="0.5" cy="0.5" r="0.5">
-      <stop stop-color="#60B8E8" />
-      <stop offset="1" stop-color="#0E131F" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="warmFlare" cx="0.5" cy="0.5" r="0.5">
-      <stop stop-color="#E5A25D" />
-      <stop offset="1" stop-color="#0E131F" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="starGlow" cx="0.5" cy="0.5" r="0.5">
-      <stop stop-color="#FFF9B8" />
-      <stop offset="1" stop-color="#0E131F" stop-opacity="0" />
-    </radialGradient>
-    <linearGradient id="starFill" x1="36" y1="24" x2="86" y2="74" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#FFF580" />
-      <stop offset="0.5" stop-color="#FFFFFF" />
-      <stop offset="1" stop-color="#6FE8FF" />
+    <linearGradient id="appleStarGrad" x1="212" y1="196" x2="408" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE869" />
+      <stop offset="48%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#5EC2F3" />
     </linearGradient>
+    <filter id="subtleStarBloom" x="140" y="120" width="340" height="340" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="8" result="blur" />
+      <feColorMatrix in="blur" type="matrix"
+        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.24 0" result="softGlow" />
+      <feMerge>
+        <feMergeNode in="softGlow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
   </defs>
+
+  <g transform="translate(0, 26)">
+    <!-- Crisp 4-point concave diamond star (replaces dot on i) -->
+    <path
+      d="M310 174
+         C316 242, 336 274, 412 282
+         C336 290, 316 322, 310 390
+         C304 322, 284 290, 208 282
+         C284 274, 304 242, 310 174 Z"
+      fill="url(#appleStarGrad)"
+      filter="url(#subtleStarBloom)"
+    />
+
+    <!-- "i" stem -->
+    <rect x="268" y="406" width="84" height="226" rx="2" fill="#FFFFFF" />
+
+    <!-- "l" ascender stem -->
+    <rect x="394" y="306" width="84" height="326" rx="2" fill="#FFFFFF" />
+
+    <!-- "u" geometric bold rounded bowl -->
+    <path
+      d="M524 406
+         H604
+         V524
+         C604 554, 618 570, 640 570
+         C662 570, 676 554, 676 524
+         V406
+         H756
+         V530
+         C756 602, 708 640, 640 640
+         C572 640, 524 602, 524 530
+         V406 Z"
+      fill="#FFFFFF"
+    />
+
+    <!-- "UFSC" aligned beneath ilu -->
+    <text
+      x="512"
+      y="784"
+      text-anchor="middle"
+      fill="#FFFFFF"
+      font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif"
+      font-size="152"
+      font-weight="800"
+      letter-spacing="12"
+    >UFSC</text>
+  </g>
+  
+  </g>
 </svg>
