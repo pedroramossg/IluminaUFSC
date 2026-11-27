@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
+  ExternalLink,
   ShieldCheck,
 } from 'lucide-react';
 import { usePrefersReducedMotion } from '../../../hooks/usePrefersReducedMotion';
@@ -965,6 +966,19 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
                   </span>
                 )}
               </div>
+              <a
+                href="https://webmail.ufsc.br"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`mt-1 min-h-[44px] inline-flex items-center gap-1.5 text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 rounded-lg ${
+                  darkMode
+                    ? 'text-[#5EC2F3] focus-visible:outline-[#5EC2F3]'
+                    : 'text-[#2563EB] focus-visible:outline-[#2563EB]'
+                }`}
+              >
+                <span>Não lembra seu e-mail UFSC? Descobrir no webmail.ufsc.br</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </a>
             </div>
 
             {/* Vínculo UFSC */}

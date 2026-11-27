@@ -245,6 +245,13 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
     return activeRoute.path.map((id) => landmarkShortMap.get(id) ?? id).join(' → ');
   }, [activeRoute.path, landmarkShortMap]);
 
+  const comparisonRoute = routeMode === 'brightest' ? fastestRoute : brightestRoute;
+  const isIdenticalComparison = Boolean(
+    activeRoute?.path &&
+      comparisonRoute?.path &&
+      activeRoute.path.join(',') === comparisonRoute.path.join(',')
+  );
+
   const externalUrls = useMemo(
     () => buildExternalWalkingUrls(activeRoute.coordinates),
     [activeRoute.coordinates]
@@ -498,6 +505,17 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
               >
                 {brightestRoute.illuminationPercentage}% iluminada
               </p>
+              {isIdenticalComparison && routeMode !== 'brightest' && (
+                <span
+                  className={`mt-1.5 inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-tight ${
+                    isNightMap
+                      ? 'bg-[#5EC2F3]/15 text-[#93C5FD]'
+                      : 'bg-[#DBEAFE] text-[#1E40AF]'
+                  }`}
+                >
+                  Trajeto já é o mais seguro/rápido
+                </span>
+              )}
             </button>
 
             {/* Mais Rápida */}
@@ -555,6 +573,17 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                 {fastestRoute.illuminationPercentage}% iluminada
                 {fastestRoute.hasDarkWarning ? ' • Alerta escuro' : ''}
               </p>
+              {isIdenticalComparison && routeMode !== 'fastest' && (
+                <span
+                  className={`mt-1.5 inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-tight ${
+                    isNightMap
+                      ? 'bg-white/10 text-[#CBD5E1]'
+                      : 'bg-[#E2E8F0] text-[#334155]'
+                  }`}
+                >
+                  Trajeto já é o mais seguro/rápido
+                </span>
+              )}
             </button>
           </div>
 
@@ -771,7 +800,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
               <form
                 onSubmit={handleCreateGroupSubmit}
                 noValidate
-                className={`rounded-2xl p-3.5 border space-y-3 ${
+                className={`rounded-2xl p-3.5 border space-y-3 overflow-hidden ${
                   isNightMap
                     ? 'bg-[#111C34] border-[#334155]'
                     : 'bg-[#F8FAFC] border-[#D5E0EE]'
@@ -806,7 +835,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="group-origin-select"
                       className={`block text-[11px] font-medium mb-1 ${mutedTextClass}`}
@@ -818,7 +847,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                       value={groupOriginId}
                       onChange={(e) => setGroupOriginId(e.target.value)}
                       aria-label="Origem do grupo"
-                      className={`w-full min-h-[44px] px-2.5 rounded-xl border text-xs font-medium outline-none ${inputClass}`}
+                      className={`min-w-0 w-full min-h-[44px] px-2.5 rounded-xl border text-xs font-medium outline-none ${inputClass}`}
                     >
                       {UFSC_LANDMARKS.map((node) => (
                         <option key={node.id} value={node.id}>
@@ -828,7 +857,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="group-dest-select"
                       className={`block text-[11px] font-medium mb-1 ${mutedTextClass}`}
@@ -840,7 +869,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                       value={groupDestId}
                       onChange={(e) => setGroupDestId(e.target.value)}
                       aria-label="Destino do grupo"
-                      className={`w-full min-h-[44px] px-2.5 rounded-xl border text-xs font-medium outline-none ${inputClass}`}
+                      className={`min-w-0 w-full min-h-[44px] px-2.5 rounded-xl border text-xs font-medium outline-none ${inputClass}`}
                     >
                       {UFSC_LANDMARKS.map((node) => (
                         <option key={node.id} value={node.id}>
@@ -851,7 +880,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                   </div>
                 </div>
 
-                <div>
+                <div className="min-w-0 w-full max-w-full overflow-hidden">
                   <label
                     htmlFor="group-time-input"
                     className={`block text-[11px] font-medium mb-1 ${mutedTextClass}`}
@@ -867,7 +896,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                       if (groupError) setGroupError(null);
                     }}
                     aria-label="Horário de saída"
-                    className={`w-full min-h-[44px] px-3 rounded-xl border text-sm outline-none ${inputClass}`}
+                    className={`min-w-0 w-full max-w-full box-border block appearance-none min-h-[44px] px-3 rounded-xl border text-sm outline-none ${inputClass}`}
                   />
                 </div>
 

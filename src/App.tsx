@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { CampusStoreProvider, useCampusStore } from './hooks/useCampusStore';
@@ -9,6 +9,11 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { FloatingTabBar, TabId } from './components/ui/FloatingTabBar';
 import { LiquidGlassSurface } from './components/ui/LiquidGlassSurface';
 import { TabSkeleton } from './components/ui/Skeleton';
+import {
+  WelcomeBackOverlay,
+  getWelcomeDayPeriod,
+  getWelcomeTopColor,
+} from './components/onboarding/WelcomeBackOverlay';
 import { initErrorMonitor } from './utils/errorMonitor';
 import { initPerfObservers } from './utils/perfMonitor';
 import { isStudioFrameMode, isStudioInnerMode } from './utils/studioMode';
@@ -31,11 +36,6 @@ const PwaInstallGateScreen = lazy(() =>
 );
 const OnboardingFlow = lazy(() =>
   import('./components/onboarding/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow }))
-);
-const WelcomeBackOverlay = lazy(() =>
-  import('./components/onboarding/WelcomeBackOverlay').then((m) => ({
-    default: m.WelcomeBackOverlay,
-  }))
 );
 const ExploreTab = lazy(() =>
   import('./components/explore/ExploreTab').then((m) => ({ default: m.ExploreTab }))
@@ -129,9 +129,36 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
     }
   }, [onboardingCompleted]);
 
-  useEffect(() => {
+  const isMapTab = activeTab === 'mapa';
+  const isDarkSurface = darkMode || (isMapTab && isNightMap);
+  const isWelcomeBackVisible = isStandalone && onboardingCompleted && showWelcomeBack;
+
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
-  }, [darkMode]);
+
+    let surfaceBg = darkMode ? '#0A0A0A' : '#EAEFF6';
+    let themeColor = surfaceBg;
+
+    if (isWelcomeBackVisible) {
+      const period = getWelcomeDayPeriod();
+      surfaceBg = darkMode ? '#070B12' : '#FFFFFF';
+      themeColor = getWelcomeTopColor(period, darkMode);
+    } else if (!darkMode && isStandalone && onboardingCompleted && isMapTab && isNightMap) {
+      surfaceBg = '#0B1120';
+      themeColor = '#0B1120';
+    }
+
+    document.documentElement.style.backgroundColor = surfaceBg;
+    document.body.style.backgroundColor = surfaceBg;
+
+    let metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!metaTheme) {
+      metaTheme = document.createElement('meta');
+      metaTheme.name = 'theme-color';
+      document.head.appendChild(metaTheme);
+    }
+    metaTheme.setAttribute('content', themeColor);
+  }, [darkMode, isWelcomeBackVisible, isStandalone, onboardingCompleted, isMapTab, isNightMap]);
 
   const notify = useCallback((message: string) => {
     setToastMessage(message);
@@ -160,9 +187,6 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
     const burnedPosts = posts.filter((p) => p.status === 'queimado').length;
     return activeReports + burnedPosts;
   }, [reports, posts]);
-
-  const isMapTab = activeTab === 'mapa';
-  const isDarkSurface = darkMode || (isMapTab && isNightMap);
 
   const renderSwUpdatePill = (darkPill: boolean) => {
     if (!swUpdate) return null;
@@ -255,18 +279,21 @@ export function AppShell({ forcePwaMode }: { forcePwaMode?: boolean }) {
 
   if (showWelcomeBack) {
     return (
-      <main className="min-h-screen bg-[var(--bg-grouped)] text-[var(--label-primary)]">
-        <Suspense fallback={<TabSkeleton label="Preparando seu campus..." />}>
-          <WelcomeBackOverlay
-            userName={userSession?.name}
-            timeSlot={timeSlot}
-            safeRoutesCount={posts.filter((p) => p.status === 'aceso').length}
-            onContinue={(targetTab) => {
-              setShowWelcomeBack(false);
-              if (targetTab) setActiveTab(targetTab);
-            }}
-          />
-        </Suspense>
+      <main
+        className={`min-h-screen ${
+          darkMode ? 'bg-[#070B12] text-[#F8FAFC]' : 'bg-white text-[#454954]'
+        }`}
+      >
+        <WelcomeBackOverlay
+          userName={userSession?.name}
+          timeSlot={timeSlot}
+          safeRoutesCount={posts.filter((p) => p.status === 'aceso').length}
+          dark={darkMode}
+          onContinue={(targetTab) => {
+            setShowWelcomeBack(false);
+            if (targetTab) setActiveTab(targetTab);
+          }}
+        />
         {renderSwUpdatePill(darkMode)}
       </main>
     );

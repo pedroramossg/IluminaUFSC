@@ -226,7 +226,7 @@ describe('Performance Engine, Hardened Network & UI Virtualization', () => {
   });
 
   describe('Skeleton & VirtualizedList UI Primitives', () => {
-    it('renders accessible TabSkeleton and SkeletonBlock with aria-busy="true" and Cobalt/Cream palette', () => {
+    it('renders accessible TabSkeleton and SkeletonBlock with aria-busy="true" and iOS 26 semantic tokens', () => {
       const { container } = render(
         React.createElement(
           'div',
@@ -238,8 +238,10 @@ describe('Performance Engine, Hardened Network & UI Virtualization', () => {
 
       const status = screen.getByRole('status', { name: 'Carregando postes...' });
       expect(status).toHaveAttribute('aria-busy', 'true');
-      expect(container.innerHTML).toContain('#FEF1CF');
-      expect(container.innerHTML).toContain('#0131CD');
+      expect(container.innerHTML).toContain('bg-[var(--bg-grouped)]');
+      expect(container.innerHTML).toContain('bg-[var(--bg-fill-secondary)]');
+      expect(container.innerHTML).not.toContain('#FEF1CF');
+      expect(container.innerHTML).not.toContain('#0131CD');
     });
 
     it('paginates items by pageSize with "Carregar mais" and supports windowStart/windowSize slicing', () => {
