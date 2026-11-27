@@ -1,5 +1,9 @@
 <div align="center">
-  <img src="src/assets/ufsc-logo.webp" alt="Universidade Federal de Santa Catarina (UFSC)" width="88" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/assets/ufsc-logo-white.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="src/assets/ufsc-logo.webp" />
+    <img src="src/assets/ufsc-logo-white.webp" alt="Universidade Federal de Santa Catarina (UFSC)" width="88" />
+  </picture>
   <h1>Ilumina UFSC — Campus Trindade</h1>
   <p>
     <strong>Conectando pessoas para trajetos mais seguros no Campus Trindade — UFSC.</strong><br />
