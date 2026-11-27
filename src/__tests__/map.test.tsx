@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { CampusStoreProvider, useCampusStore } from '../hooks/useCampusStore';
 import { MapTab } from '../components/map/MapTab';
 import { getSeedCampusState } from '../data/ufscTrindade';
@@ -451,5 +451,110 @@ describe('Task 4: Interactive UFSC Map, Route Comparison, Companions & In-Sheet 
 
     // Dark map applies CSS night tiles without gated Carto dark tiles
     expect(container.querySelector('.rua-escura-night-tiles')).toBeInTheDocument();
+  });
+
+  it('uses opaque invite links without leaking location/time for womenOnly groups, enforces maxSeats, blocks non-member chat, and supports chat safety moderation', async () => {
+    const femaleSeed = getSeedCampusState();
+    femaleSeed.userSession = {
+      name: 'Mariana Silva',
+      affiliation: 'CTC UFSC',
+      ufscEmail: 'mariana.silva@grad.ufsc.br',
+      womenSpaceStatus: 'verified',
+      verifiedAt: '2026-11-16T20:00:00Z',
+    };
+
+    // Add a full women-only group and an open non-joined group for guard verification
+    femaleSeed.companionMatches = [
+      {
+        id: 'grp-women-full',
+        name: 'Grupo BU Feminino',
+        initials: 'GF',
+        ufscAffiliation: '2 integrantes',
+        isGovBrVerified: true,
+        originId: 'bu',
+        destinationId: 'santos_dumont',
+        departureTime: '22:15',
+        currentStatus: 'aguardando',
+        isGroup: true,
+        groupTitle: 'Grupo Feminino Lotado',
+        womenOnly: true,
+        meetingPoint: 'Catraca Secreta BU',
+        inviteToken: 'tok-fem-999',
+        maxSeats: 2,
+        isUserJoined: false,
+        creatorId: 'creator-ana',
+        members: [
+          { id: 'creator-ana', name: 'Ana Paula', initials: 'AP', mascotVariant: 'pink' },
+          { id: 'peer-bea', name: 'Beatriz Lima', initials: 'BL', mascotVariant: 'gold' },
+        ],
+      },
+      {
+        id: 'grp-open-not-joined',
+        name: 'Grupo CTC Aberto',
+        initials: 'GC',
+        ufscAffiliation: '1 integrante',
+        isGovBrVerified: true,
+        originId: 'eps',
+        destinationId: 'bu',
+        departureTime: '21:55',
+        currentStatus: 'aguardando',
+        isGroup: true,
+        groupTitle: 'Grupo CTC Aberto',
+        maxSeats: 4,
+        isUserJoined: false,
+        creatorId: 'creator-lucas',
+        members: [
+          { id: 'creator-lucas', name: 'Lucas Becker', initials: 'LB', mascotVariant: 'blue' },
+        ],
+      },
+      ...femaleSeed.companionMatches,
+    ];
+    femaleSeed.chatMessages['grp-open-not-joined'] = [
+      {
+        id: 'msg-lucas-1',
+        senderId: 'creator-lucas',
+        senderName: 'Lucas Becker',
+        text: 'Saindo da portaria CTC em 5 min!',
+        timestamp: '2026-11-16T21:50:00Z',
+      },
+    ];
+
+    renderMapTab(vi.fn(), femaleSeed);
+    const sheet = screen.getByTestId('bottom-sheet');
+
+    // 1. WhatsApp invite link for women-only group MUST be opaque (?convite=) without leaking meetingPoint, route or time
+    const womenInviteLink = within(sheet).getByRole('link', {
+      name: /Compartilhar no WhatsApp convite de Grupo Feminino Lotado/i,
+    });
+    const decodedInvite = decodeURIComponent(womenInviteLink.getAttribute('href') || '');
+    expect(decodedInvite).toContain('?convite=tok-fem-999');
+    expect(decodedInvite).not.toContain('Catraca Secreta BU');
+    expect(decodedInvite).not.toContain('22:15');
+    expect(decodedInvite).not.toContain('Praça Santos Dumont');
+
+    // 2. Full group disables joining and shows "Lotado"
+    expect(within(sheet).getByRole('button', { name: /^Lotado$/i })).toBeDisabled();
+
+    // 3. Open non-joined multi-member group blocks chat until joined, and allows reporting + blocking once opened
+    const openChatBtn = within(sheet).getAllByRole('button', { name: /Combinar trajeto/i })[1]!;
+    fireEvent.click(openChatBtn);
+
+    const chatInput = within(sheet).getByLabelText(/Mensagem para Grupo CTC Aberto/i);
+    fireEvent.change(chatInput, { target: { value: 'Oi, posso ir junto?' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: /^Enviar$/i }));
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(/Entre no grupo antes/i);
+
+    // 4. Moderation panel inside chat reports abuse and blocks participant (hiding their messages)
+    expect(within(sheet).getByText('Saindo da portaria CTC em 5 min!')).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: /Opções de segurança do chat/i }));
+    fireEvent.click(within(sheet).getByRole('button', { name: /Reportar abuso \/ invasão/i }));
+    await waitFor(() => {
+      expect(within(sheet).getByText(/Denúncia de segurança registrada/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(sheet).getByRole('button', { name: /Bloquear participante/i }));
+    await waitFor(() => {
+      expect(within(sheet).queryByText('Saindo da portaria CTC em 5 min!')).not.toBeInTheDocument();
+    });
   });
 });

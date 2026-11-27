@@ -257,7 +257,7 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
       // Beat 0: Welcome
       expect(screen.getByRole('heading', { name: /Seja bem-vindo!/i })).toBeInTheDocument();
       expect(screen.getByText(/Te apresentamos o Ilumina UFSC/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Já tenho conta Gov\.br/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Já tenho conta UFSC/i })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /^Olá!$/i }));
 
       // Beat 1: Safety feeling
@@ -299,17 +299,18 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
 
       unmount();
 
-      // Fresh mount: "Já tenho conta Gov.br" jumps straight from Intro Beat 0 to Step 4
+      // Fresh mount: "Já tenho conta UFSC" jumps straight from Intro Beat 0 to Step 4 without CPF
       render(
         <CampusStoreProvider>
           <OnboardingFlow />
         </CampusStoreProvider>
       );
 
-      fireEvent.click(screen.getByRole('button', { name: /Já tenho conta Gov\.br/i }));
-      expect(await screen.findByText(/Validação única Gov\.br/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Já tenho conta UFSC/i }));
+      expect(await screen.findByText(/Verificação institucional UFSC/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/Nome completo/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/CPF/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/E-mail institucional UFSC/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^CPF$/i)).not.toBeInTheDocument();
     });
 
     it('Step 1: renders minimalist outcome promise without clutter and jumps directly to Step 4', () => {
@@ -336,14 +337,15 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
       expect(startBtn).toBeInTheDocument();
 
       // Shortcut to Step 4
-      const govBrShortcut = screen.getByRole('button', { name: /Já tenho conta Gov\.br/i });
-      expect(govBrShortcut).toBeInTheDocument();
+      const ufscShortcut = screen.getByRole('button', { name: /Já tenho conta UFSC/i });
+      expect(ufscShortcut).toBeInTheDocument();
 
-      // Click shortcut -> directly enters Step 4 (Gov.br Gate)
-      fireEvent.click(govBrShortcut);
-      expect(screen.getByText(/Validação única Gov\.br/i)).toBeInTheDocument();
+      // Click shortcut -> directly enters Step 4 (UFSC Gate, without CPF)
+      fireEvent.click(ufscShortcut);
+      expect(screen.getByText(/Verificação institucional UFSC/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/Nome completo/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/CPF/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/E-mail institucional UFSC/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^CPF$/i)).not.toBeInTheDocument();
     });
 
     it('Step 2: selects multiple UFSC centers including CTC / EPS, time slot, and switches live to "Modo Escuro"', () => {
@@ -417,15 +419,17 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
 
       // Proceed to Step 4
       const step3Next = screen.getByRole('button', {
-        name: /Validar acesso Gov\.br/i,
+        name: /Validar acesso UFSC/i,
       });
       fireEvent.click(step3Next);
 
       // Should now be on Step 4
-      expect(screen.getByText(/Validação única Gov\.br/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: /Verificação institucional UFSC/i })
+      ).toBeInTheDocument();
     });
 
-    it('Step 4 + Step 5: renders WelcomeBack Trio crew without campus GPS prompt, validates CPF fail-fast, transitions to "Tudo pronto!", and completes onboarding with masked CPF', async () => {
+    it('Step 4 + Step 5: renders WelcomeBack Trio crew without CPF, enforces LGPD + 6-digit OTP, and completes onboarding', async () => {
       const handleComplete = vi.fn();
 
       const { container } = render(
@@ -435,7 +439,7 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
       );
 
       // Jump directly to Step 4 via shortcut
-      fireEvent.click(screen.getByRole('button', { name: /Já tenho conta Gov\.br/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Já tenho conta UFSC/i }));
 
       // 1. All 3 WelcomeBack Trio animated SVG characters render in Step 4 without white sclera eyeballs
       for (const id of ['blue', 'gold', 'pink']) {
@@ -445,60 +449,57 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
       }
       expect(container.querySelectorAll('[data-member]')).toHaveLength(3);
 
-      // Verify floating micro-bubbles and extra pills were removed from Login
-      expect(screen.queryByText(/^Rotas claras$/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/^Em grupo$/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/^UFSC Trindade$/i)).not.toBeInTheDocument();
-
-      // Verify "Localização no campus" / "Continuar para localização" were completely removed from Login
-      expect(screen.queryByRole('button', { name: /Continuar para localização/i })).not.toBeInTheDocument();
-      expect(screen.queryByText(/Localização no campus/i)).not.toBeInTheDocument();
+      // No CPF field collected (LGPD data minimization)
+      expect(screen.queryByLabelText(/^CPF$/i)).not.toBeInTheDocument();
 
       const nameInput = screen.getByLabelText(/Nome completo/i);
       const emailInput = screen.getByLabelText(/E-mail institucional UFSC/i);
       const affiliationInput = screen.getByLabelText(/Vínculo UFSC/i);
-      const cpfInput = screen.getByLabelText(/CPF/i);
+      const lgpdCheckbox = screen.getByRole('checkbox', {
+        name: /Termos de Uso e Política de Privacidade/i,
+      });
       const submitBtn = screen.getByRole('button', { name: /Validar e entrar/i });
 
-      // 2. Test fail-fast invalid CPF + crew error state
+      // 2a. Reject non-UFSC institutional email (@gmail.com) even with LGPD accepted
       fireEvent.change(nameInput, { target: { value: 'Carlos Silva' } });
-      fireEvent.change(affiliationInput, { target: { value: 'Engenharia Mecânica' } });
-      fireEvent.change(cpfInput, { target: { value: '111.111.111-11' } }); // invalid repeated sequence
-      fireEvent.click(submitBtn);
-
-      expect(screen.getByRole('alert')).toHaveTextContent(/CPF inválido/i);
-      expect(screen.getByText(/Ops! Confira os campos destacados/i)).toBeInTheDocument();
-      expect(handleComplete).not.toHaveBeenCalled();
-
-      // 2b. Test rejecting non-UFSC institutional email (@gmail.com)
-      fireEvent.change(cpfInput, { target: { value: '529.982.247-25' } });
       fireEvent.change(emailInput, { target: { value: 'carlos@gmail.com' } });
+      fireEvent.change(affiliationInput, { target: { value: 'Engenharia Mecânica' } });
+      fireEvent.click(lgpdCheckbox);
+      expect(lgpdCheckbox).toHaveAttribute('aria-checked', 'true');
       fireEvent.click(submitBtn);
       expect(screen.getByRole('alert')).toHaveTextContent(/ufsc\.br/i);
+      expect(handleComplete).not.toHaveBeenCalled();
 
-      // 3. Click "Preencher demo Gov.br", submit, verify checklist -> VerificationCodeOtp -> Step 5 "Tudo pronto, Mariana!"
-      const demoBtn = screen.getByRole('button', { name: /Preencher demo Gov\.br/i });
+      // 2b. Reject missing LGPD consent even with valid @ufsc.br email
+      fireEvent.change(emailInput, { target: { value: 'carlos.silva@grad.ufsc.br' } });
+      fireEvent.click(lgpdCheckbox); // uncheck
+      expect(lgpdCheckbox).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(submitBtn);
+      expect(screen.getByRole('alert')).toHaveTextContent(/Termos|Privacidade|LGPD/i);
+
+      // 3. Click "Preencher demo UFSC", submit -> VerificationCodeOtp (6 digits) -> Step 5 "Tudo pronto, Mariana!"
+      const demoBtn = screen.getByRole('button', { name: /Preencher demo UFSC/i });
       fireEvent.click(demoBtn);
 
       expect((nameInput as HTMLInputElement).value).toBe('Mariana Silva');
       expect((emailInput as HTMLInputElement).value).toBe('mariana.silva@grad.ufsc.br');
-      expect((cpfInput as HTMLInputElement).value).toBe('529.982.247-25');
       expect((affiliationInput as HTMLInputElement).value).toContain('UFSC');
-      expect(screen.getByLabelText(/CPF válido/i)).toBeInTheDocument();
+      expect(lgpdCheckbox).toHaveAttribute('aria-checked', 'true');
 
       fireEvent.click(submitBtn);
 
       // Verification checklist items should appear
       await waitFor(() => {
-        expect(screen.getByText(/Identidade Gov\.br validada/i)).toBeInTheDocument();
-        expect(screen.getByText(/Vínculo UFSC confirmado/i)).toBeInTheDocument();
+        expect(screen.getByText(/Identidade e vínculo UFSC validados/i)).toBeInTheDocument();
+        expect(screen.getByText(/Consentimento LGPD registrado/i)).toBeInTheDocument();
         expect(screen.getByText(/Enviando código @ufsc\.br/i)).toBeInTheDocument();
       });
 
-      // Verification Code OTP motion screen renders cleanly in Light mode by default with institutional email
+      // Verification Code OTP 6-digit screen renders cleanly in Light mode
       await waitFor(
         () => {
           expect(screen.getByRole('heading', { name: /Código de verificação/i })).toBeInTheDocument();
+          expect(screen.getByText(/Enviamos um código de 6 dígitos/i)).toBeInTheDocument();
           expect(screen.getByText(/mariana\.silva@grad\.ufsc\.br/i)).toBeInTheDocument();
           const otpSection = screen.getByLabelText(/Verificação de código institucional UFSC/i);
           expect(otpSection).toHaveAttribute('data-theme-mode', 'light');
@@ -506,46 +507,43 @@ describe('Task 3: Reactive Campus Store & 4-Step Gov.br Conversion Onboarding', 
         { timeout: 2500 }
       );
 
-      // Entering invalid 4-digit OTP shows inline alert without advancing
-      const otpInput = screen.getByLabelText(/Código de verificação de 4 dígitos/i);
-      fireEvent.change(otpInput, { target: { value: '0000' } });
+      // Entering invalid 6-digit OTP shows inline alert without advancing
+      const otpInput = screen.getByLabelText(/Código de verificação de 6 dígitos/i);
+      fireEvent.change(otpInput, { target: { value: '000000' } });
       await waitFor(() => {
         expect(screen.getByRole('alert')).toHaveTextContent(/Código incorreto/i);
       });
 
-      // Entering valid OTP 5739 verifies & advances cleanly to Step 5 "Tudo pronto, Mariana!"
-      fireEvent.change(otpInput, { target: { value: '5739' } });
+      // Entering valid 6-digit OTP 573914 verifies & advances cleanly to Step 5 "Tudo pronto, Mariana!"
+      fireEvent.change(otpInput, { target: { value: '573914' } });
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: /E-mail verificado!/i })).toBeInTheDocument();
       });
 
-      // After verification sequence finishes, transitions to Step 5 "Tudo pronto, Mariana!" (Conectado) with centered WelcomeBack Trio
+      // Step 5 shows verified @ufsc.br email instead of CPF
       await waitFor(
         () => {
           expect(screen.getByRole('heading', { name: /Tudo pronto, Mariana!/i })).toBeInTheDocument();
           expect(screen.getByText(/^Conectado$/i)).toBeInTheDocument();
-          expect(screen.getByText(/\*\*\*\.982\.247-\*\*/)).toBeInTheDocument();
+          expect(screen.getByText(/mariana\.silva@grad\.ufsc\.br/i)).toBeInTheDocument();
           expect(screen.getByTestId('welcome-back-trio-centered')).toBeInTheDocument();
         },
         { timeout: 3000 }
       );
 
-      // Does not finalize until user taps "Entrar no campus"
       expect(handleComplete).not.toHaveBeenCalled();
 
-      // 4. Tap "Entrar no campus" -> completes onboarding with masked CPF & UFSC email
+      // 4. Tap "Entrar no campus" -> completes onboarding cleanly with LGPD metadata and zero CPF
       const enterBtn = screen.getByRole('button', { name: /Entrar no campus/i });
       fireEvent.click(enterBtn);
 
       expect(handleComplete).toHaveBeenCalledTimes(1);
 
-      // Verify privacy requirement: raw CPF was NEVER saved in localStorage!
       const stored = JSON.parse(localStorage.getItem(CAMPUS_STORAGE_KEY) || '{}');
       expect(stored.onboardingCompleted).toBe(true);
-      expect(stored.userSession.cpfMasked).toBe('***.982.247-**');
       expect(stored.userSession.ufscEmail).toBe('mariana.silva@grad.ufsc.br');
-      expect(JSON.stringify(stored)).not.toContain('52998224725');
-      expect(JSON.stringify(stored)).not.toContain('529.982.247-25');
+      expect(stored.userSession.lgpdAcceptedAt).toBeDefined();
+      expect(stored.userSession.cpfMasked).toBeUndefined();
     });
   });
 });

@@ -19,9 +19,12 @@ function createVerifiedState(): PersistedCampusState {
     timeSlot: '21h–23h',
     userSession: {
       name: 'Mariana Silva',
-      cpfMasked: '***.982.247-**',
+      ufscEmail: 'mariana.silva@grad.ufsc.br',
       affiliation: 'Ciência da Computação • 6ª fase UFSC',
       verifiedAt: '2026-11-16T20:00:00Z',
+      womenSpaceStatus: 'verified',
+      lgpdAcceptedAt: '2026-11-16T20:00:00Z',
+      lgpdTermsVersion: '2026-11',
     },
   };
 }
@@ -159,9 +162,15 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
   });
 
   describe('ReportsTab (Emergency Dialog, Zod XSS Defense, Safe Upload & Feed)', () => {
-    it('opens explicit confirmation dialog showing (48) 3721-9555 and 190 without direct dialing', () => {
+    it('opens explicit confirmation dialog with real tel:+554837219555, tel:190 and location share without auto-dialing', async () => {
       const state = createVerifiedState();
       const onNotify = vi.fn();
+
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: writeTextMock },
+      });
 
       render(
         <CampusStoreProvider initialState={state}>
@@ -169,22 +178,40 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
         </CampusStoreProvider>
       );
 
-      // Emergency button must NOT be a tel: link
+      // Emergency trigger must remain a BUTTON (never direct tel: on first tap)
       const emergencyTrigger = screen.getByRole('button', { name: /Emergência UFSC \/ 190/i });
       expect(emergencyTrigger.tagName).toBe('BUTTON');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-      // Clicking opens accessible confirmation dialog with UFSC Security & 190
+      // Clicking opens confirmation dialog with real callable links + location share (no "simulado")
       fireEvent.click(emergencyTrigger);
       const dialog = screen.getByRole('dialog');
       expect(dialog).toBeInTheDocument();
-      expect(within(dialog).getByText(/\(48\) 3721-9555/)).toBeInTheDocument();
-      expect(within(dialog).getByText(/\b190\b/)).toBeInTheDocument();
+      expect(within(dialog).queryByText(/simulado/i)).not.toBeInTheDocument();
 
-      // Confirming simulated alert triggers notification and closes dialog
-      fireEvent.click(within(dialog).getByRole('button', { name: /Confirmar alerta simulado/i }));
+      const ufscTelLink = within(dialog).getByRole('link', {
+        name: /Ligar Segurança UFSC.*3721-9555/i,
+      });
+      const pmTelLink = within(dialog).getByRole('link', {
+        name: /Ligar Polícia Militar.*190/i,
+      });
+      expect(ufscTelLink).toHaveAttribute('href', 'tel:+554837219555');
+      expect(pmTelLink).toHaveAttribute('href', 'tel:190');
+
+      // Share location button produces Google Maps URL feedback without auto-closing
+      const shareLocationBtn = within(dialog).getByRole('button', {
+        name: /Compartilhar minha localização/i,
+      });
+      fireEvent.click(shareLocationBtn);
+
+      await waitFor(() => {
+        expect(
+          within(dialog).getByRole('link', { name: /maps\.google\.com\/\?q=/i })
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Cancelar$/i }));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(onNotify).toHaveBeenCalledWith(expect.stringMatching(/3721-9555/));
     });
 
     it('blocks XSS payloads with inline role="alert" and appends valid confidential reports to feed', () => {
@@ -295,8 +322,8 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
     });
   });
 
-  describe('ProfileSheet (Masked CPF & Dual Reset Controls)', () => {
-    it('displays masked CPF only, never raw digits, and separates session reset from full demo reset', () => {
+  describe('ProfileSheet (Verified UFSC Email, Women Trust Circle & LGPD Deletion)', () => {
+    it('displays verified @ufsc.br email without CPF, supports Women Trust Circle vouching, session reset, demo reset and 2-step LGPD account deletion', async () => {
       const state = createVerifiedState();
       // Add a custom report so we can verify resetSessionOnly preserves campus data vs resetAllDemoData restores seed
       state.reports = [
@@ -313,16 +340,31 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
       ];
 
       const onClose = vi.fn();
+      const onNotify = vi.fn();
 
       const { rerender } = render(
         <CampusStoreProvider initialState={state}>
-          <ProfileSheet isOpen={true} onClose={onClose} />
+          <ProfileSheet isOpen={true} onClose={onClose} onNotify={onNotify} />
         </CampusStoreProvider>
       );
 
-      expect(screen.getByText('***.982.247-**')).toBeInTheDocument();
-      expect(document.body.textContent).not.toContain('52998224725');
-      expect(document.body.textContent).not.toContain('529.982.247-25');
+      expect(screen.getByText('mariana.silva@grad.ufsc.br')).toBeInTheDocument();
+      expect(screen.getByText(/Círculo de Confiança/i)).toBeInTheDocument();
+
+      // Women's Space Trust Circle vouching rejects invalid email and accepts valid @ufsc.br peer
+      const vouchInput = screen.getByLabelText(/E-mail @ufsc\.br da colega/i);
+      const vouchBtn = screen.getByRole('button', { name: /Confirmar colega/i });
+      fireEvent.change(vouchInput, { target: { value: 'externa@gmail.com' } });
+      fireEvent.click(vouchBtn);
+      expect(screen.getByRole('alert')).toHaveTextContent(/ufsc\.br/i);
+
+      fireEvent.change(vouchInput, { target: { value: 't.silva@grad.ufsc.br' } });
+      fireEvent.click(vouchBtn);
+      await waitFor(() => {
+        expect(
+          screen.getByText(/Confirmação local registrada.*t\.silva@grad\.ufsc\.br/i)
+        ).toBeInTheDocument();
+      });
 
       // Toggle Dark Mode, Night Map and Haptics switches
       const darkModeSwitch = screen.getByRole('switch', { name: /Modo Escuro/i });
@@ -339,8 +381,8 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
       expect(nightSwitch).toHaveAttribute('aria-checked', 'true');
       expect(hapticsSwitch).toHaveAttribute('aria-checked', 'false');
 
-      // 1. Encerrar sessão Gov.br -> resets session/onboarding only, preserves reports
-      fireEvent.click(screen.getByRole('button', { name: /Encerrar sessão Gov\.br/i }));
+      // 1. Encerrar sessão UFSC -> resets session/onboarding only, preserves reports
+      fireEvent.click(screen.getByRole('button', { name: /Encerrar sessão UFSC/i }));
       expect(onClose).toHaveBeenCalledTimes(1);
 
       let stored = JSON.parse(localStorage.getItem(CAMPUS_STORAGE_KEY) || '{}');
@@ -348,10 +390,10 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
       expect(stored.userSession).toBeNull();
       expect(stored.reports[0].id).toBe('rep-custom-1');
 
-      // Re-open with fresh provider holding the custom state to test full demo reset
+      // 2. Demo reset restores initial seed
       rerender(
         <CampusStoreProvider initialState={state}>
-          <ProfileSheet isOpen={true} onClose={onClose} />
+          <ProfileSheet isOpen={true} onClose={onClose} onNotify={onNotify} />
         </CampusStoreProvider>
       );
 
@@ -361,6 +403,19 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
       expect(stored.onboardingCompleted).toBe(false);
       expect(stored.reports.length).toBe(getSeedCampusState().reports.length);
       expect(stored.reports[0].id).toBe('rep-init-1');
+
+      // 3. 2-step LGPD Account Deletion erases persisted state completely
+      rerender(
+        <CampusStoreProvider initialState={state}>
+          <ProfileSheet isOpen={true} onClose={onClose} onNotify={onNotify} />
+        </CampusStoreProvider>
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Excluir minha conta e dados \(LGPD\)/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Confirmar exclusão definitiva/i }));
+      await waitFor(() => {
+        expect(onNotify).toHaveBeenCalledWith(expect.stringMatching(/excluídos conforme a LGPD/i));
+      });
+      expect(localStorage.getItem(CAMPUS_STORAGE_KEY)).toBeNull();
     });
   });
 
@@ -413,7 +468,7 @@ describe('Task 5: Explore, Lights QR Reporter, Reports, ProfileSheet & App Shell
       // Switch back to Explorar, open ProfileSheet and reset session -> returns cleanly to OnboardingFlow
       fireEvent.click(screen.getByRole('tab', { name: /Explorar/i }));
       fireEvent.click(await screen.findByRole('button', { name: /Abrir perfil/i }));
-      fireEvent.click(await screen.findByRole('button', { name: /Encerrar sessão Gov\.br/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Encerrar sessão UFSC/i }));
 
       expect(
         await screen.findByRole('heading', { name: /Seja bem-vindo!/i })

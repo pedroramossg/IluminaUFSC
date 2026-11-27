@@ -22,6 +22,7 @@ import {
   canUseWomenOnlyGroups,
   classifyIdentityGender,
   extractEmailFirstName,
+  getWomenSpaceEligibility,
   isMemberEligibleForWomenOnly,
 } from '../security/genderGuard';
 import {
@@ -529,21 +530,27 @@ describe('Security & DevSecOps Validation Layer', () => {
   });
 
   describe('UFSC Institutional Email Validation & OTP Sandbox Auth', () => {
-    it('accepts @ufsc.br subdomains only and verifies OTP challenges fail-fast', async () => {
+    it('enforces explicit @ufsc.br email allowlist and verifies 6-digit OTP challenges fail-fast', async () => {
       clearOtpChallenges();
 
       expect(isValidUfscEmail('mariana.silva@grad.ufsc.br')).toBe(true);
       expect(isValidUfscEmail('docente@ufsc.br')).toBe(true);
       expect(isValidUfscEmail('pesquisa@posgrad.ufsc.br')).toBe(true);
+      expect(isValidUfscEmail('fake@evil.ufsc.br')).toBe(false);
       expect(isValidUfscEmail('aluno@gmail.com')).toBe(false);
       expect(isValidUfscEmail('<script>@ufsc.br')).toBe(false);
       expect(UfscEmailSchema.safeParse('externo@hotmail.com').success).toBe(false);
+      expect(UfscEmailSchema.safeParse('fake@evil.ufsc.br').success).toBe(false);
 
       const challenge = await sendUfscOtpCode(DEMO_UFSC_EMAIL);
       expect(challenge.mode).toBe('sandbox');
       expect(challenge.devCodeHint).toBe(DEMO_OTP_CODE);
 
-      await expect(verifyUfscOtpCode(DEMO_UFSC_EMAIL, '0000')).rejects.toThrow(/Código incorreto/i);
+      // Incomplete (<6 digits) rejected before attempt consumption
+      await expect(verifyUfscOtpCode(DEMO_UFSC_EMAIL, '0000')).rejects.toThrow(/6 dígitos/i);
+
+      // Wrong 6-digit code fails fast
+      await expect(verifyUfscOtpCode(DEMO_UFSC_EMAIL, '000000')).rejects.toThrow(/Código incorreto/i);
 
       const verified = await verifyUfscOtpCode(DEMO_UFSC_EMAIL, DEMO_OTP_CODE);
       expect(verified).toEqual({
@@ -558,44 +565,106 @@ describe('Security & DevSecOps Validation Layer', () => {
   });
 
   describe('Women-Only Email Gender Guard (genderGuard)', () => {
-    it('prioritizes institutional @ufsc.br email over display name and excludes male names cleanly', () => {
+    it('blocks initials/surnames/UIDs and name spoofing, removes -a heuristic, approves Thaiz, and enforces server authority', () => {
       expect(extractEmailFirstName('pedro.ramos@grad.ufsc.br')).toBe('pedro');
       expect(extractEmailFirstName('joao_silva@ufsc.br')).toBe('joao');
       expect(extractEmailFirstName('ana.oliveira@posgrad.ufsc.br')).toBe('ana');
+      expect(extractEmailFirstName('thaiz.costa@grad.ufsc.br')).toBe('thaiz');
+
+      // Initial prefixes, surnames, and student UIDs must never skip to surname or fallback to display name
+      expect(extractEmailFirstName('p.silva@grad.ufsc.br')).toBeNull();
+      expect(extractEmailFirstName('silva.joao@grad.ufsc.br')).toBeNull();
+      expect(extractEmailFirstName('21104523@grad.ufsc.br')).toBeNull();
+
+      for (const spoofed of [
+        { email: 'p.silva@grad.ufsc.br', name: 'Mariana Fake' },
+        { email: 'j.costa@grad.ufsc.br', name: 'Mariana' },
+        { email: 'm.souza@ufsc.br', name: 'Maria' },
+        { email: 'silva.joao@grad.ufsc.br', name: 'Ana' },
+        { email: '21104523@grad.ufsc.br', name: 'Ana' },
+      ]) {
+        const res = classifyIdentityGender(spoofed.email, spoofed.name);
+        expect(res.gender).toBe('unknown');
+        expect(
+          canUseWomenOnlyGroups({
+            name: spoofed.name,
+            affiliation: 'CTC UFSC',
+            ufscEmail: spoofed.email,
+            verifiedAt: new Date().toISOString(),
+          })
+        ).toBe(false);
+        expect(
+          getWomenSpaceEligibility({
+            name: spoofed.name,
+            affiliation: 'CTC UFSC',
+            ufscEmail: spoofed.email,
+            verifiedAt: new Date().toISOString(),
+          })
+        ).toBe('pending');
+      }
+
+      // Male/ambiguous names ending in -a are never misclassified as female
+      expect(classifyIdentityGender('ubirajara.santos@grad.ufsc.br', 'Ubirajara').gender).toBe('unknown');
+      expect(classifyIdentityGender('djalma.lima@ufsc.br', 'Djalma').gender).toBe('unknown');
+
+      // Legitimate Brazilian names ending in consonant (e.g. Thaiz) are recognized cleanly
+      expect(classifyIdentityGender('thaiz.costa@grad.ufsc.br', 'Thaiz Costa').gender).toBe('female');
+      expect(
+        canUseWomenOnlyGroups({
+          name: 'Thaiz Costa',
+          affiliation: 'UFSC',
+          ufscEmail: 'thaiz.costa@grad.ufsc.br',
+          verifiedAt: new Date().toISOString(),
+        })
+      ).toBe(true);
 
       // Even if a male user fakes display name as "Mariana", male email blocks women-only access
       const spoofedMaleSession = {
         name: 'Mariana Fake',
-        cpfMasked: '***.111.222-**',
         affiliation: 'CTC UFSC',
         ufscEmail: 'pedro.ramos@grad.ufsc.br',
         verifiedAt: new Date().toISOString(),
       };
       expect(classifyIdentityGender(spoofedMaleSession.ufscEmail, spoofedMaleSession.name).gender).toBe('male');
       expect(canUseWomenOnlyGroups(spoofedMaleSession)).toBe(false);
+      expect(getWomenSpaceEligibility(spoofedMaleSession)).toBe('blocked');
 
-      const maleSession = {
-        name: 'João Silva',
-        cpfMasked: '***.111.222-**',
-        affiliation: 'CTC UFSC',
-        ufscEmail: 'joao.silva@ufsc.br',
-        verifiedAt: new Date().toISOString(),
-      };
-      expect(canUseWomenOnlyGroups(maleSession)).toBe(false);
+      // Server-side womenSpaceStatus authority overrides local email inference
+      expect(
+        canUseWomenOnlyGroups({
+          name: 'Mariana Silva',
+          affiliation: 'CTC UFSC',
+          ufscEmail: 'mariana.silva@grad.ufsc.br',
+          womenSpaceStatus: 'revoked',
+          verifiedAt: new Date().toISOString(),
+        })
+      ).toBe(false);
+      expect(
+        getWomenSpaceEligibility({
+          name: 'Mariana Silva',
+          affiliation: 'CTC UFSC',
+          ufscEmail: 'mariana.silva@grad.ufsc.br',
+          womenSpaceStatus: 'revoked',
+          verifiedAt: new Date().toISOString(),
+        })
+      ).toBe('blocked');
 
-      const femaleSession = {
-        name: 'Mariana Silva',
-        cpfMasked: '***.982.247-**',
-        affiliation: 'CTC UFSC',
-        ufscEmail: 'mariana.silva@grad.ufsc.br',
-        verifiedAt: new Date().toISOString(),
-      };
-      expect(canUseWomenOnlyGroups(femaleSession)).toBe(true);
+      // Server-verified Trust Circle vouching unlocks women with initial-based emails
+      expect(
+        canUseWomenOnlyGroups({
+          name: 'Tamires Silva',
+          affiliation: 'CTC UFSC',
+          ufscEmail: 't.silva@grad.ufsc.br',
+          womenSpaceStatus: 'verified',
+          verifiedAt: new Date().toISOString(),
+        })
+      ).toBe(true);
 
-      // Member list filtering excludes male email accounts automatically
+      // Member list filtering excludes male/unverified email accounts automatically
       expect(isMemberEligibleForWomenOnly({ name: 'Mariana', ufscEmail: 'mariana.silva@grad.ufsc.br' })).toBe(true);
       expect(isMemberEligibleForWomenOnly({ name: 'Lucas', ufscEmail: 'lucas.becker@grad.ufsc.br' })).toBe(false);
       expect(isMemberEligibleForWomenOnly({ name: 'Maria', ufscEmail: 'pedro.henrique@ufsc.br' })).toBe(false);
+      expect(isMemberEligibleForWomenOnly({ name: 'Ana', ufscEmail: 'p.silva@grad.ufsc.br' })).toBe(false);
     });
   });
 });
