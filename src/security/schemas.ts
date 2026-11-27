@@ -69,12 +69,24 @@ const UFSC_ALLOWED_EMAIL_DOMAINS = new Set([
   'grad.ufsc.br',
   'posgrad.ufsc.br',
   'contato.ufsc.br',
+  'ctc.ufsc.br',
+  'cse.ufsc.br',
+  'cfh.ufsc.br',
+  'cce.ufsc.br',
+  'ccj.ufsc.br',
+  'ccs.ufsc.br',
+  'ccb.ufsc.br',
+  'cca.ufsc.br',
+  'cfm.ufsc.br',
+  'cds.ufsc.br',
+  'ced.ufsc.br',
+  'hu.ufsc.br',
 ]);
 const UFSC_EMAIL_ERROR =
   'Use seu e-mail institucional UFSC (@grad.ufsc.br, @posgrad.ufsc.br ou @ufsc.br)';
 
 /**
- * Validates institutional UFSC email addresses and rejects unsafe characters.
+ * Validates institutional UFSC email addresses against an explicit allowlist of UFSC domains.
  */
 export function isValidUfscEmail(email: string): boolean {
   if (typeof email !== 'string') return false;
@@ -85,7 +97,7 @@ export function isValidUfscEmail(email: string): boolean {
   const domain = trimmed.split('@')[1]?.toLowerCase() ?? '';
   if (!domain || domain.startsWith('.') || domain.includes('..')) return false;
 
-  return UFSC_ALLOWED_EMAIL_DOMAINS.has(domain) || domain.endsWith('.ufsc.br');
+  return UFSC_ALLOWED_EMAIL_DOMAINS.has(domain);
 }
 
 export const UfscEmailSchema = z
@@ -93,6 +105,27 @@ export const UfscEmailSchema = z
   .trim()
   .toLowerCase()
   .refine(isValidUfscEmail, UFSC_EMAIL_ERROR);
+
+export const UfscInstitutionalAuthSchema = z.object({
+  name: z
+    .string({ required_error: 'Nome é obrigatório' })
+    .trim()
+    .min(2, 'Nome deve ter ao menos 2 caracteres')
+    .max(100, 'Nome excede 100 caracteres')
+    .refine(isSafeText, 'Nome contém caracteres inválidos (<, >)'),
+  ufscEmail: UfscEmailSchema,
+  affiliation: z
+    .string({ required_error: 'Vínculo UFSC é obrigatório' })
+    .trim()
+    .min(2, 'Vínculo deve ter ao menos 2 caracteres')
+    .max(100, 'Vínculo excede 100 caracteres')
+    .refine(isSafeText, 'Vínculo contém caracteres inválidos'),
+  lgpdAccepted: z.literal(true, {
+    errorMap: () => ({
+      message: 'Aceite os Termos de Uso e Política de Privacidade (LGPD) para continuar.',
+    }),
+  }),
+});
 
 export const GovBrAuthSchema = z.object({
   name: z
@@ -114,6 +147,33 @@ export const GovBrAuthSchema = z.object({
   ufscEmail: UfscEmailSchema.optional(),
 });
 
+/**
+ * Safely extracts a lamp post code (e.g. `POSTE-BU-01`) from either raw text or an HTTPS QR URL
+ * while leaving unsafe or malformed inputs untouched so QrCodeInputSchema rejects them cleanly.
+ */
+export function extractQrPostCode(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || !isSafeText(trimmed)) return trimmed;
+
+  if (/^https:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:') {
+        const queryPost = parsed.searchParams.get('poste')?.trim();
+        if (queryPost) return queryPost.toUpperCase();
+        const pathMatch = parsed.pathname.match(/^\/(?:poste|postes)\/([A-Za-z0-9-]+)\/?$/i);
+        if (pathMatch?.[1]) return pathMatch[1].toUpperCase();
+      }
+    } catch {
+      return trimmed;
+    }
+    return trimmed;
+  }
+
+  return trimmed.toUpperCase();
+}
+
 const QrCodeRawSchema = z
   .string({ required_error: 'Código QR é obrigatório' })
   .trim()
@@ -123,10 +183,11 @@ const QrCodeRawSchema = z
   .refine(isSafeText, 'Código contém caracteres proibidos');
 
 export const QrCodeInputSchema = z.preprocess((val) => {
-  if (typeof val === 'object' && val !== null && 'code' in val) {
-    return (val as { code: unknown }).code;
-  }
-  return val;
+  const raw =
+    typeof val === 'object' && val !== null && 'code' in val
+      ? (val as { code: unknown }).code
+      : val;
+  return typeof raw === 'string' ? extractQrPostCode(raw) : raw;
 }, QrCodeRawSchema);
 
 export const LightRatingSchema = z.object({
@@ -139,14 +200,18 @@ export const LightRatingSchema = z.object({
 });
 
 const SAFE_THUMBNAIL_DATA_URL_REGEX = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+const SAFE_SUPABASE_SIGNED_URL_REGEX =
+  /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/sign\/report-evidence\/.+$/;
 
 const SafePhotoThumbnailSchema = z
   .string()
-  .regex(
-    SAFE_THUMBNAIL_DATA_URL_REGEX,
-    'Formato de miniatura inválido (permitido apenas WebP, JPEG ou PNG).'
-  )
-  .max(250000);
+  .max(250000)
+  .refine(
+    (val) =>
+      SAFE_THUMBNAIL_DATA_URL_REGEX.test(val) ||
+      SAFE_SUPABASE_SIGNED_URL_REGEX.test(val),
+    'Formato de miniatura inválido (permitido apenas WebP, JPEG, PNG ou URL assinada).'
+  );
 
 export const ReportSubmissionSchema = z.object({
   category: z.enum(['iluminacao', 'assedio', 'suspeito', 'manutencao', 'outro'], {
@@ -214,7 +279,11 @@ const IncidentReportSchema = z.object({
   createdAt: z.string(),
   status: z.enum(['pendente', 'em_analise', 'resolvido']),
   photoThumbnailUrl: SafePhotoThumbnailSchema.optional(),
+  photoStoragePath: z.string().max(240).optional(),
+  reportedAbuseCount: z.number().int().nonnegative().optional(),
 });
+
+const WomenSpaceStatusSchema = z.enum(['none', 'pending', 'verified', 'revoked']);
 
 const GroupMemberSchema = z.object({
   id: z.string(),
@@ -245,6 +314,11 @@ export const CompanionMatchSchema = z.object({
     .optional(),
   maxSeats: z.number().int().min(2).max(12).optional(),
   ufscEmail: z.string().max(120).refine(isSafeText, 'E-mail contém caracteres inválidos').optional(),
+  userId: z.string().max(100).optional(),
+  creatorId: z.string().max(100).optional(),
+  inviteToken: z.string().max(80).optional(),
+  blockedMemberIds: z.array(z.string()).optional(),
+  womenSpaceStatus: WomenSpaceStatusSchema.optional(),
 });
 
 export const WalkingGroupCreationSchema = z.object({
@@ -272,10 +346,14 @@ export const WalkingGroupCreationSchema = z.object({
 
 const GovBrSessionSchema = z.object({
   name: z.string().refine(isSafeText, 'Nome contém caracteres inválidos'),
-  cpfMasked: z.string().refine(isSafeText, 'CPF contém caracteres inválidos'),
+  cpfMasked: z.string().refine(isSafeText, 'CPF contém caracteres inválidos').optional(),
   affiliation: z.string().refine(isSafeText, 'Vínculo contém caracteres inválidos'),
   verifiedAt: z.string(),
   ufscEmail: z.string().max(120).refine(isSafeText, 'E-mail contém caracteres inválidos').optional(),
+  userId: z.string().max(100).optional(),
+  womenSpaceStatus: WomenSpaceStatusSchema.optional(),
+  lgpdAcceptedAt: z.string().optional(),
+  lgpdTermsVersion: z.string().max(30).optional(),
 });
 
 export const ScheduledDepartureSchema = z.object({
@@ -317,6 +395,8 @@ export const PersistedCampusStateSchema: z.ZodType<PersistedCampusState> = z
     activeDestinationId: z.string(),
     routeMode: z.enum(['brightest', 'fastest']),
     scheduledDeparture: ScheduledDepartureSchema.optional(),
+    blockedUserIds: z.array(z.string()).optional(),
+    vouchedEmails: z.array(z.string()).optional(),
   })
   .refine(
     (data) => {

@@ -1,6 +1,7 @@
-import type { GovBrSession } from '../types/campus';
+import type { GovBrSession, WomenSpaceStatus } from '../types/campus';
 
 export type IdentityGender = 'female' | 'male' | 'unknown';
+export type WomenSpaceEligibility = 'verified' | 'pending' | 'blocked';
 
 const MALE_NAMES = new Set([
   'alex', 'alexandre', 'andre', 'angelo', 'antonio', 'arthur', 'artur', 'augusto',
@@ -24,27 +25,45 @@ const MALE_NAMES = new Set([
 ]);
 
 const FEMALE_NAMES = new Set([
-  'adriana', 'agatha', 'alessandra', 'alice', 'aline', 'amanda', 'ana', 'andrea',
-  'andreia', 'andressa', 'angelica', 'anna', 'antonia', 'ariane', 'barbara', 'beatriz',
-  'bianca', 'brenda', 'bruna', 'camila', 'carina', 'carla', 'carol', 'carolina',
-  'caroline', 'catarina', 'cecilia', 'celina', 'clara', 'clarice', 'claudia', 'cristiana',
-  'cristina', 'daiane', 'daniela', 'danielle', 'dayane', 'debora', 'denise', 'diana',
-  'eduarda', 'elaine', 'elena', 'eliana', 'elisa', 'eloa', 'eloisa', 'emily', 'erica',
-  'ester', 'esther', 'evelyn', 'fabiana', 'fabiola', 'fernanda', 'flavia', 'franciele',
-  'gabriela', 'gabrielle', 'giovana', 'giovanna', 'giselle', 'giulia', 'graziela',
-  'helena', 'heloisa', 'ingrid', 'isabel', 'isabela', 'isabella', 'isadora', 'isis',
-  'izabela', 'jaqueline', 'jessica', 'joana', 'joyce', 'julia', 'juliana', 'karen',
-  'karina', 'karine', 'katerine', 'katia', 'kelly', 'lara', 'larissa', 'laura',
-  'lavinia', 'leticia', 'lidia', 'ligia', 'lilian', 'livia', 'lorena', 'luana', 'lucia',
-  'luciana', 'luisa', 'luiza', 'luna', 'maite', 'manuela', 'manu', 'marcela', 'marcia',
-  'maria', 'mariana', 'mariane', 'marina', 'marisa', 'marta', 'mayara', 'melissa',
-  'michele', 'michelle', 'milena', 'mirella', 'monica', 'nadia', 'natalia', 'natasha',
-  'nayara', 'nicole', 'nina', 'paloma', 'paola', 'patricia', 'paula', 'poliana',
-  'priscila', 'rafaela', 'raissa', 'raquel', 'rayssa', 'rebeca', 'rebecca', 'regina',
-  'renata', 'roberta', 'rosa', 'rosana', 'sabrina', 'samara', 'sandra', 'sara', 'sarah',
-  'silvia', 'simone', 'sofia', 'sophia', 'stefany', 'stephany', 'suelen', 'taila',
-  'talita', 'tamires', 'tatiana', 'tatiane', 'thais', 'thalita', 'thamires', 'valentina',
-  'valeria', 'vanessa', 'veronica', 'victoria', 'vitoria', 'yasmin', 'yasmim',
+  'adriana', 'agatha', 'alessandra', 'alice', 'aline', 'amanda', 'ana', 'analu',
+  'andrea', 'andreia', 'andressa', 'angelica', 'anna', 'antonia', 'ariane', 'aurora',
+  'ayla', 'barbara', 'beatriz', 'beatryz', 'bela', 'bella', 'bia', 'bianca', 'brenda',
+  'bruna', 'camila', 'carina', 'carla', 'carol', 'carolina', 'caroline', 'catarina',
+  'cecilia', 'celina', 'chloe', 'cibele', 'clara', 'clarice', 'claudia', 'cristiana',
+  'cristiane', 'cristina', 'dafne', 'daiane', 'daniela', 'daniele', 'danielle',
+  'dayane', 'debora', 'denise', 'diana', 'duda', 'eduarda', 'elaine', 'elena',
+  'eliana', 'eliane', 'elisa', 'elisangela', 'eloa', 'eloah', 'eloisa', 'emily',
+  'erica', 'estela', 'ester', 'esther', 'eunice', 'evelin', 'evelyn', 'fabiana',
+  'fabiane', 'fabiola', 'fernanda', 'flavia', 'franciele', 'gabi', 'gabriela',
+  'gabrielle', 'gaia', 'giovana', 'giovanna', 'gislaine', 'giselle', 'giulia',
+  'graziela', 'helen', 'helena', 'heloisa', 'ines', 'ingrid', 'iris', 'isabel',
+  'isabela', 'isabella', 'isadora', 'isis', 'ivete', 'ivone', 'izabela', 'jaqueline',
+  'jessica', 'jhenifer', 'joana', 'joyce', 'julia', 'juliana', 'juliane', 'kamilly',
+  'karen', 'karina', 'karine', 'katerine', 'katia', 'keila', 'kellen', 'kelly',
+  'keyla', 'lais', 'lara', 'larissa', 'laura', 'lavinia', 'leticia', 'lidia', 'ligia',
+  'lilian', 'livia', 'lorena', 'lourdes', 'luana', 'lucia', 'luciana', 'luciane',
+  'luisa', 'luiza', 'luna', 'mabel', 'maite', 'malu', 'manu', 'manuela', 'marcela',
+  'marcia', 'mari', 'maria', 'mariana', 'mariane', 'marina', 'marisa', 'marlene',
+  'marta', 'maya', 'mayara', 'melissa', 'michele', 'michelle', 'milena', 'mirella',
+  'mirelle', 'miriam', 'monica', 'nadia', 'naiara', 'naomi', 'natalia', 'natasha',
+  'nati', 'nayara', 'nicole', 'nicoly', 'nina', 'noemi', 'paloma', 'paola', 'patricia',
+  'paula', 'poliana', 'priscila', 'rafaela', 'raiane', 'raissa', 'raquel', 'rayane',
+  'rayssa', 'rebeca', 'rebecca', 'regina', 'renata', 'roberta', 'rosana', 'rosangela',
+  'rute', 'sabrina', 'salete', 'samara', 'sandra', 'sara', 'sarah', 'sheila', 'silvia',
+  'simone', 'sofia', 'solange', 'sophia', 'stefany', 'stella', 'stephany', 'suelen',
+  'suellen', 'taila', 'taina', 'talita', 'tamires', 'tatiana', 'tatiane', 'thais',
+  'thaiz', 'thalita', 'thamires', 'thayna', 'valentina', 'valeria', 'vanessa',
+  'veronica', 'victoria', 'vitoria', 'viviane', 'yara', 'yasmin', 'yasmim', 'zoe',
+]);
+
+// Reject family names as first email tokens so p.silva@ or silva.joao@ never skip to or pass as female.
+const COMMON_SURNAMES_DENYLIST = new Set([
+  'silva', 'souza', 'sousa', 'costa', 'pereira', 'oliveira', 'ferreira', 'almeida',
+  'lima', 'rocha', 'moura', 'teixeira', 'moreira', 'vieira', 'batista', 'nogueira',
+  'barbosa', 'cunha', 'braga', 'faria', 'mota', 'maia', 'paiva', 'rosa', 'garcia',
+  'santos', 'ramos', 'becker', 'duarte', 'carvalho', 'ribeiro', 'martins', 'gomes',
+  'mendes', 'nunes', 'cardoso', 'machado', 'correa', 'correia', 'pinto', 'dias',
+  'castro', 'campos', 'melo', 'mello', 'araujo', 'fernandes', 'rodrigues', 'alves',
 ]);
 
 function normalizeToken(raw: string): string {
@@ -56,24 +75,28 @@ function normalizeToken(raw: string): string {
 }
 
 /**
- * Extracts the probable first given name from an institutional `@ufsc.br` email local-part
- * (e.g. `"pedro.ramos@grad.ufsc.br"` -> `"pedro"`, `"ana_silva2@ufsc.br"` -> `"ana"`).
+ * Extracts the probable given name ONLY from the first email local-part token.
+ * Rejects initial-only prefixes (`p.silva`), student IDs (`21104523`), and known surnames (`silva.joao`).
  */
 export function extractEmailFirstName(email?: string | null): string | null {
   if (!email || typeof email !== 'string') return null;
   const localPart = email.trim().split('@')[0] ?? '';
   if (!localPart) return null;
 
-  const segments = localPart
-    .split(/[._+\-\d]+/)
-    .map(normalizeToken)
-    .filter((token) => token.length >= 2);
+  const rawSegments = localPart.split(/[._+\-]+/);
+  const firstSegment = rawSegments[0] ?? '';
+  if (!firstSegment || /^\d/.test(firstSegment)) return null;
 
-  return segments[0] ?? null;
+  const normalized = normalizeToken(firstSegment);
+  if (normalized.length < 2 || COMMON_SURNAMES_DENYLIST.has(normalized)) {
+    return null;
+  }
+
+  return normalized;
 }
 
 /**
- * Classifies first name into `'female' | 'male' | 'unknown'`.
+ * Strictly classifies a given name using curated lists only (never generic `-a` endings).
  */
 export function classifyNameGender(rawFirstName?: string | null): IdentityGender {
   if (!rawFirstName) return 'unknown';
@@ -83,67 +106,79 @@ export function classifyNameGender(rawFirstName?: string | null): IdentityGender
   if (MALE_NAMES.has(normalized)) return 'male';
   if (FEMALE_NAMES.has(normalized)) return 'female';
 
-  // Conservative Portuguese ending fallback only when unambiguous
-  if (normalized.endsWith('o') || normalized.endsWith('or') || normalized.endsWith('eus')) {
-    return 'male';
-  }
-  if (normalized.endsWith('a')) {
-    return 'female';
-  }
-
   return 'unknown';
 }
 
 /**
- * Classifies an institutional account using `@ufsc.br` email FIRST (since display name can be spoofed),
- * falling back cleanly to display name only when `email` is absent.
+ * Classifies an institutional account strictly by `@ufsc.br` email when present.
+ * Never falls back to user-editable display names if email is provided (prevents name spoofing).
  */
 export function classifyIdentityGender(
   email?: string | null,
   fallbackName?: string | null
 ): { gender: IdentityGender; source: 'email' | 'name' | 'none'; firstName: string | null } {
-  const emailFirst = extractEmailFirstName(email);
-  if (emailFirst) {
-    const emailGender = classifyNameGender(emailFirst);
-    if (emailGender !== 'unknown') {
-      return { gender: emailGender, source: 'email', firstName: emailFirst };
-    }
+  const trimmedEmail = typeof email === 'string' ? email.trim() : '';
+  if (trimmedEmail.length > 0) {
+    const emailFirst = extractEmailFirstName(trimmedEmail);
+    const emailGender = emailFirst ? classifyNameGender(emailFirst) : 'unknown';
+    return { gender: emailGender, source: 'email', firstName: emailFirst };
   }
 
   if (fallbackName && typeof fallbackName === 'string') {
     const firstWord = normalizeToken(fallbackName.trim().split(/\s+/)[0] ?? '');
     if (firstWord) {
-      const nameGender = classifyNameGender(firstWord);
-      if (nameGender !== 'unknown') {
-        return { gender: nameGender, source: 'name', firstName: firstWord };
-      }
+      return { gender: classifyNameGender(firstWord), source: 'name', firstName: firstWord };
     }
   }
 
   return {
     gender: 'unknown',
-    source: emailFirst ? 'email' : 'none',
-    firstName: emailFirst,
+    source: 'none',
+    firstName: null,
   };
 }
 
 /**
- * Only verified accounts whose institutional email/identity classifies as female
- * may view or create women-only walking groups ("Grupo Feminino").
+ * Determines women-only space access: respects server authority (`womenSpaceStatus`) first,
+ * falling back to strict email classification only for legacy/offline sessions.
  */
-export function canUseWomenOnlyGroups(session: GovBrSession | null): boolean {
-  if (!session) return false;
-  return classifyIdentityGender(session.ufscEmail, session.name).gender === 'female';
+export function getWomenSpaceEligibility(session: GovBrSession | null): WomenSpaceEligibility {
+  if (!session) return 'blocked';
+
+  if (session.womenSpaceStatus) {
+    if (session.womenSpaceStatus === 'revoked' || session.womenSpaceStatus === 'none') {
+      return 'blocked';
+    }
+    if (session.womenSpaceStatus === 'verified') return 'verified';
+    return 'pending';
+  }
+
+  // Fallback for offline/legacy local sessions without server-verified status
+  // shortcut: local session checks email directly until Supabase profile sync is active
+  const { gender } = classifyIdentityGender(session.ufscEmail, session.name);
+  if (gender === 'female') return 'verified';
+  if (gender === 'male') return 'blocked';
+  return 'pending';
 }
 
 /**
- * Ensures any companion added to a women-only walking group is verified as female
- * based on institutional `@ufsc.br` email first name (excluding male accounts automatically).
+ * True only when the verified account is authorized to view, create, or join women-only groups.
+ */
+export function canUseWomenOnlyGroups(session: GovBrSession | null): boolean {
+  return getWomenSpaceEligibility(session) === 'verified';
+}
+
+/**
+ * Ensures any companion added to a women-only walking group is verified as eligible.
  */
 export function isMemberEligibleForWomenOnly(member: {
   ufscEmail?: string;
   name: string;
+  womenSpaceStatus?: WomenSpaceStatus;
 }): boolean {
-  return classifyIdentityGender(member.ufscEmail, member.name).gender === 'female';
+  if (member.womenSpaceStatus) {
+    return member.womenSpaceStatus === 'verified';
+  }
+  const hasEmail = Boolean(member.ufscEmail && member.ufscEmail.trim().length > 0);
+  return classifyIdentityGender(member.ufscEmail, hasEmail ? undefined : member.name).gender === 'female';
 }
-

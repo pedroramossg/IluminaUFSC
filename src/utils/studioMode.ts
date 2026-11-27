@@ -1,3 +1,5 @@
+import { IS_DEMO_ALLOWED } from './envFlags';
+
 export type StudioCursorMode = 'touch' | 'ripple' | 'arrow';
 export type StudioBackdropId = 'alabaster' | 'white' | 'onyx' | 'ufsc' | 'chroma';
 
@@ -18,6 +20,7 @@ function toSearchParams(search?: string): URLSearchParams {
  * Returns true inside the inner iframe rendered inside the iPhone Studio frame.
  */
 export function isStudioInnerMode(search?: string): boolean {
+  if (!IS_DEMO_ALLOWED) return false;
   try {
     return toSearchParams(search).get('studioInner') === '1';
   } catch {
@@ -30,6 +33,7 @@ export function isStudioInnerMode(search?: string): boolean {
  * (and is not already running inside the inner iframe).
  */
 export function isStudioFrameMode(search?: string): boolean {
+  if (!IS_DEMO_ALLOWED) return false;
   try {
     const params = toSearchParams(search);
     return params.get('studio') === 'iphone' && params.get('studioInner') !== '1';

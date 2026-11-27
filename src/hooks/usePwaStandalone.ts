@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { IS_DEMO_ALLOWED } from '../utils/envFlags';
 
 export type DevicePlatform = 'ios' | 'android' | 'desktop';
 
@@ -39,6 +40,7 @@ export function detectDevicePlatform(
  * on desktop browsers can preview the installed experience without exposing a UI skip control.
  */
 export function hasPreviewBypass(search?: string): boolean {
+  if (!IS_DEMO_ALLOWED) return false;
   const query =
     search ?? (typeof window !== 'undefined' ? window.location.search : '');
   if (!query) return false;

@@ -40,19 +40,24 @@ export function detectImageTypeFromMagicBytes(
   return null;
 }
 
+const IS_TEST_MODE =
+  (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === 'test';
+
 /**
  * Strips EXIF metadata by re-encoding image into a downscaled WebP thumbnail (<= 480px),
  * falling back cleanly to JPEG when browser canvas WebP encoding is unavailable.
  */
 export async function defaultStripExifCanvas(file: File): Promise<string> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return 'data:image/webp;base64,mockthumb';
+    if (IS_TEST_MODE) return 'data:image/webp;base64,mockthumb';
+    throw new Error('Seu navegador não suporta a remoção segura de metadados EXIF.');
   }
 
-  // Check if 2D canvas context is supported (headless JSDOM without canvas library returns null)
+  // Headless JSDOM lacks 2D canvas without native bindings; reject outside Vitest runtime.
   const testCanvas = document.createElement('canvas');
   if (typeof testCanvas.getContext !== 'function' || !testCanvas.getContext('2d')) {
-    return 'data:image/webp;base64,mockthumb';
+    if (IS_TEST_MODE) return 'data:image/webp;base64,mockthumb';
+    throw new Error('Seu navegador não suporta a remoção segura de metadados EXIF.');
   }
 
   return new Promise((resolve, reject) => {
@@ -179,4 +184,21 @@ export async function validateEvidenceImage(
     mimeType: detectedType,
     sanitizedDataUrl,
   };
+}
+
+/**
+ * Converts a validated base64 image data URL (`image/webp|jpeg|png`) into a Blob for Storage upload.
+ */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const match = dataUrl.match(/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
+    throw new Error('Miniatura inválida para envio seguro.');
+  }
+  const mimeType = match[1]!;
+  const binaryStr = atob(match[2]!);
+  const bytes = new Uint8Array(binaryStr.length);
+  for (let i = 0; i < binaryStr.length; i += 1) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
 }
