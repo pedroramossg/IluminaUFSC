@@ -7,17 +7,20 @@ import {
   Eye,
   Lightbulb,
   Lock,
+  MapPin,
   PhoneCall,
   Search,
+  Share2,
   ShieldAlert,
   Trash2,
   Wrench,
 } from 'lucide-react';
 import { useCampusStore } from '../../hooks/useCampusStore';
 import { useHaptics } from '../../hooks/useHaptics';
+import { CAMPUS_CENTER, UFSC_LANDMARKS } from '../../data/ufscTrindade';
 import { ReportSubmissionSchema } from '../../security/schemas';
 import { validateEvidenceImage } from '../../security/fileValidation';
-import type { ReportCategory, ReportStatus } from '../../types/campus';
+import type { Coordinates, ReportCategory, ReportStatus } from '../../types/campus';
 import { PillButton } from '../ui/PillButton';
 import { IosNavHeader } from '../ui/IosNavHeader';
 import { ArcBottomSheet } from '../ui/ArcBottomSheet';
@@ -130,12 +133,26 @@ function formatReportDate(iso: string): string {
  * - Chronological anonymized community feed
  */
 export const ReportsTab: React.FC<ReportsTabProps> = ({ onNotify }) => {
-  const { reports, submitReport, hapticsEnabled } = useCampusStore();
+  const {
+    reports,
+    submitReport,
+    hapticsEnabled,
+    activeOriginId,
+    activeDestinationId,
+  } = useCampusStore();
   const haptics = useHaptics();
 
   // Emergency modal state
   const [isEmergencyDialogOpen, setIsEmergencyDialogOpen] = useState(false);
-  const [emergencyConfirmedAt, setEmergencyConfirmedAt] = useState<string | null>(null);
+  const [emergencyActionInfo, setEmergencyActionInfo] = useState<{
+    time: string;
+    channel: string;
+  } | null>(null);
+  const [isSharingLocation, setIsSharingLocation] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<{
+    message: string;
+    mapsUrl: string;
+  } | null>(null);
 
   // Report form state
   const [category, setCategory] = useState<ReportCategory>('iluminacao');
@@ -168,7 +185,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ onNotify }) => {
       );
   }, [reports, feedFilter]);
 
-  const handleConfirmEmergency = () => {
+  const handleDialEmergency = (channelLabel: string, notifyMessage: string) => {
     if (hapticsEnabled) {
       haptics.trigger('warning');
     }
@@ -176,9 +193,96 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ onNotify }) => {
       hour: '2-digit',
       minute: '2-digit',
     });
-    setEmergencyConfirmedAt(nowLabel);
-    handleCloseEmergencyDialog();
-    onNotify?.('Alerta simulado enviado à Segurança UFSC (48) 3721-9555.');
+    setEmergencyActionInfo({ time: nowLabel, channel: channelLabel });
+    onNotify?.(notifyMessage);
+  };
+
+  const handleShareLocation = async () => {
+    if (isSharingLocation) return;
+    setIsSharingLocation(true);
+    setShareFeedback(null);
+
+    try {
+      const originNode = UFSC_LANDMARKS.find((n) => n.id === activeOriginId);
+      const destNode = UFSC_LANDMARKS.find((n) => n.id === activeDestinationId);
+      const corridorLabel = `${originNode?.shortName ?? activeOriginId.toUpperCase()} → ${destNode?.shortName ?? activeDestinationId.toUpperCase()}`;
+
+      let resolvedCoords: Coordinates | null = null;
+      let sourceLabel = `corredor ativo (${originNode?.shortName ?? 'Campus Trindade'})`;
+
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.geolocation &&
+        typeof navigator.geolocation.getCurrentPosition === 'function'
+      ) {
+        resolvedCoords = await new Promise<Coordinates | null>((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve([pos.coords.latitude, pos.coords.longitude]),
+            () => resolve(null),
+            { enableHighAccuracy: true, maximumAge: 10000, timeout: 6000 }
+          );
+        });
+        if (resolvedCoords) {
+          sourceLabel = 'GPS em tempo real';
+        }
+      }
+
+      const finalCoords: Coordinates =
+        resolvedCoords ?? originNode?.coordinates ?? CAMPUS_CENTER;
+      const mapsUrl = `https://maps.google.com/?q=${finalCoords[0].toFixed(6)},${finalCoords[1].toFixed(6)}`;
+      const shareText = `Emergência Ilumina UFSC (${sourceLabel} • Trajeto ${corridorLabel}): ${mapsUrl}`;
+
+      let sharedMethod: 'native' | 'clipboard' | 'fallback' = 'fallback';
+
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({
+            title: 'Minha localização — Ilumina UFSC',
+            text: shareText,
+            url: mapsUrl,
+          });
+          sharedMethod = 'native';
+        } catch (err) {
+          const errName =
+            typeof err === 'object' && err !== null && 'name' in err
+              ? String((err as { name?: unknown }).name)
+              : '';
+          if (errName === 'AbortError') {
+            return;
+          }
+        }
+      }
+
+      if (
+        sharedMethod !== 'native' &&
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function'
+      ) {
+        try {
+          await navigator.clipboard.writeText(shareText);
+          sharedMethod = 'clipboard';
+        } catch {
+          sharedMethod = 'fallback';
+        }
+      }
+
+      if (hapticsEnabled) {
+        haptics.trigger('success');
+      }
+
+      const message =
+        sharedMethod === 'native'
+          ? `Localização compartilhada (${sourceLabel}).`
+          : sharedMethod === 'clipboard'
+            ? `Link do Google Maps copiado para a área de transferência (${sourceLabel}).`
+            : `Link de localização pronto para envio (${sourceLabel}).`;
+
+      setShareFeedback({ message, mapsUrl });
+      onNotify?.(message);
+    } finally {
+      setIsSharingLocation(false);
+    }
   };
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -381,14 +485,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ onNotify }) => {
             </button>
           </div>
 
-          {emergencyConfirmedAt && (
+          {emergencyActionInfo && (
             <div
               role="note"
               className="p-3 rounded-2xl bg-[#D70015]/10 border border-[#D70015]/25 text-xs text-[var(--label-primary)] flex items-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4 text-[#D70015] shrink-0" aria-hidden="true" />
               <span>
-                Alerta simulado registrado às {emergencyConfirmedAt} para Segurança UFSC (48) 3721-9555.
+                Acionamento para {emergencyActionInfo.channel} iniciado às {emergencyActionInfo.time}.
               </span>
             </div>
           )}
@@ -695,9 +799,12 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ onNotify }) => {
               const StatusIcon = stMeta.Icon;
               const hasSafeThumb =
                 typeof report.photoThumbnailUrl === 'string' &&
-                /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(
+                (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(
                   report.photoThumbnailUrl
-                );
+                ) ||
+                  /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/sign\/report-evidence\/.+$/i.test(
+                    report.photoThumbnailUrl
+                  ));
 
               return (
                 <article className="px-4 py-3.5 space-y-2.5">
@@ -766,53 +873,94 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ onNotify }) => {
           onOpenChange={(next) => {
             if (!next) handleCloseEmergencyDialog();
           }}
-          detents={[0.58, 0.78]}
+          detents={[0.68, 0.88]}
           initialDetent={0}
           title="Confirmar acionamento de emergência"
-          description="Canais oficiais de segurança no Campus Trindade • Acionamento assistido"
+          description="Canais oficiais de segurança no Campus Trindade • Ligação direta e localização"
           closeLabel="Fechar diálogo de emergência"
         >
-          <div className="space-y-5 pt-1 pb-2">
+          <div className="space-y-4 pt-1 pb-2">
             <div className="flex items-center gap-3 rounded-2xl bg-[#D70015]/8 border border-[#D70015]/20 px-4 py-3">
               <div className="w-10 h-10 rounded-full bg-[#D70015]/12 text-[#D70015] flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" aria-hidden="true" />
               </div>
               <p className="text-xs text-[var(--label-secondary)] leading-relaxed">
-                Confirme abaixo para registrar um alerta assistido com os canais de proteção do campus.
+                Para evitar acionamentos acidentais, nenhuma ligação é disparada automaticamente. Escolha abaixo o canal oficial para abrir o discador ou compartilhe sua localização.
               </p>
             </div>
 
-            <div className="ios-grouped-section ios-grouped-divider">
-              <div className="px-4 py-3.5 flex items-center justify-between text-sm">
-                <span className="font-medium text-[var(--label-primary)]">Segurança UFSC (24h)</span>
-                <span className="font-semibold text-[#EF4444]">(48) 3721-9555</span>
-              </div>
-              <div className="px-4 py-3.5 flex items-center justify-between text-sm">
-                <span className="font-medium text-[var(--label-primary)]">Polícia Militar</span>
-                <span className="font-semibold text-[#EF4444]">190</span>
-              </div>
-            </div>
+            <div className="space-y-2.5">
+              <a
+                href="tel:+554837219555"
+                onClick={() =>
+                  handleDialEmergency(
+                    'Segurança UFSC (48) 3721-9555',
+                    'Abrindo discador para Segurança UFSC (48) 3721-9555...'
+                  )
+                }
+                className="w-full min-h-[48px] px-4 rounded-full bg-[#D70015] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#b50012] active:scale-[0.97] transition-all"
+              >
+                <PhoneCall className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Ligar Segurança UFSC • (48) 3721-9555</span>
+              </a>
 
-            <p className="text-xs text-[var(--label-secondary)] leading-relaxed">
-              Para evitar acionamentos acidentais, nenhuma ligação é disparada automaticamente. Ao confirmar, o app registra um alerta simulado de demonstração para os canais oficiais acima.
-            </p>
+              <a
+                href="tel:190"
+                onClick={() =>
+                  handleDialEmergency(
+                    'Polícia Militar 190',
+                    'Abrindo discador para Polícia Militar 190...'
+                  )
+                }
+                className="w-full min-h-[48px] px-4 rounded-full bg-[#111827] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 border border-white/15 hover:bg-[#1F2937] active:scale-[0.97] transition-all"
+              >
+                <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Ligar Polícia Militar • 190</span>
+              </a>
 
-            <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
-                onClick={handleCloseEmergencyDialog}
-                className="flex-1 min-h-[44px] px-4 rounded-full border border-[var(--separator)] bg-[var(--bg-fill-secondary)] text-sm font-semibold text-[var(--label-primary)] hover:bg-[var(--bg-elevated-secondary)] active:scale-[0.97] transition-all cursor-pointer"
+                disabled={isSharingLocation}
+                onClick={handleShareLocation}
+                className="w-full min-h-[44px] px-4 rounded-full border border-[var(--separator)] bg-[var(--bg-fill-secondary)] text-sm font-semibold text-[var(--label-primary)] inline-flex items-center justify-center gap-2 hover:bg-[var(--bg-elevated-secondary)] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-60"
               >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmEmergency}
-                className="flex-1 min-h-[44px] px-4 rounded-full bg-[#D70015] text-white text-sm font-semibold hover:bg-[#b50012] active:scale-[0.97] transition-all cursor-pointer"
-              >
-                Confirmar alerta simulado
+                <Share2 className="w-4 h-4 text-[#007AFF] shrink-0" aria-hidden="true" />
+                <span>
+                  {isSharingLocation
+                    ? 'Obtendo localização...'
+                    : 'Compartilhar minha localização'}
+                </span>
               </button>
             </div>
+
+            {shareFeedback && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-3 rounded-2xl bg-[#10B981]/12 border border-[#10B981]/30 text-xs text-[var(--label-primary)] space-y-1.5"
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-[#10B981]">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{shareFeedback.message}</span>
+                </div>
+                <a
+                  href={shareFeedback.mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block font-mono text-[11px] text-[#007AFF] underline break-all"
+                >
+                  {shareFeedback.mapsUrl}
+                </a>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleCloseEmergencyDialog}
+              className="w-full min-h-[44px] px-4 rounded-full border border-[var(--separator)] bg-[var(--bg-elevated)] text-sm font-semibold text-[var(--label-primary)] hover:bg-[var(--bg-fill-secondary)] active:scale-[0.97] transition-all cursor-pointer"
+            >
+              Cancelar
+            </button>
           </div>
         </ArcBottomSheet>
       )}

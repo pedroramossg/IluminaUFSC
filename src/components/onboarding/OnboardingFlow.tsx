@@ -16,15 +16,19 @@ import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { SfIcon } from '../ui/SfIcon';
 import { DropletMascot } from '../mascot/DropletMascot';
 import type { StateId } from '../../mascot/bloub/states';
-import type { GovBrSession } from '../../types/campus';
+import type { GovBrSession, WomenSpaceStatus } from '../../types/campus';
 import { findRoute } from '../../engine/routing';
-import { GovBrAuthSchema, UfscEmailSchema, maskCpf } from '../../security/schemas';
+import { UfscInstitutionalAuthSchema } from '../../security/schemas';
+import { getWomenSpaceEligibility } from '../../security/genderGuard';
+import { IS_DEMO_ALLOWED } from '../../utils/envFlags';
 import {
   DEMO_UFSC_EMAIL,
   sendUfscOtpCode,
   verifyUfscOtpCode,
   type OtpChallenge,
+  type OtpVerifyResult,
 } from '../../services/ufscOtpAuth';
+import { isBackendActive, upsertUserProfile } from '../../services/campusBackend';
 import ufscLogo from '../../assets/ufsc-logo.webp';
 import { FocusFlightIntro } from './FocusFlightIntro';
 import { InteractiveCrewSignUp } from './crew/InteractiveCrewSignUp';
@@ -140,6 +144,23 @@ function useCountUp(target: number, active: boolean, reducedMotion: boolean): nu
   return value;
 }
 
+function resolveWomenSpaceStatus(
+  email: string,
+  name: string,
+  serverStatus?: WomenSpaceStatus
+): WomenSpaceStatus {
+  if (serverStatus) return serverStatus;
+  const eligibility = getWomenSpaceEligibility({
+    name,
+    affiliation: 'UFSC',
+    ufscEmail: email,
+    verifiedAt: '',
+  });
+  if (eligibility === 'verified') return 'verified';
+  if (eligibility === 'pending') return 'pending';
+  return 'none';
+}
+
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   onComplete,
   initialStage = 'intro',
@@ -178,7 +199,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [name, setName] = useState('');
   const [ufscEmail, setUfscEmail] = useState('');
   const [affiliation, setAffiliation] = useState('');
-  const [cpf, setCpf] = useState('');
+  const [lgpdAccepted, setLgpdAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -288,37 +309,29 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           ? `Trajeto pronto • ${corridorLabel}`
           : `Desbloquear ${corridorLabel}`;
 
-  // Demo Gov.br + @ufsc.br autofill
+  // Demo @ufsc.br autofill (locked behind IS_DEMO_ALLOWED)
   const handleAutofillDemo = () => {
+    if (!IS_DEMO_ALLOWED) return;
     setName('Mariana Silva');
     setUfscEmail(DEMO_UFSC_EMAIL);
-    setCpf('529.982.247-25');
     setAffiliation('Ciência da Computação • 6ª fase UFSC');
+    setLgpdAccepted(true);
     setError(null);
   };
 
-  // Submit Gov.br form & dispatch institutional @ufsc.br OTP challenge
-  const handleGovBrSubmit = (e?: React.FormEvent) => {
+  // Submit UFSC institutional form + LGPD consent & dispatch @ufsc.br OTP challenge
+  const handleAuthSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
 
-    const validation = GovBrAuthSchema.safeParse({
+    const validation = UfscInstitutionalAuthSchema.safeParse({
       name,
-      cpf,
+      ufscEmail,
       affiliation,
+      lgpdAccepted,
     });
     if (!validation.success) {
       setError(validation.error.errors[0]?.message ?? 'Dados inválidos');
-      setErrorShakeKey((k) => k + 1);
-      return;
-    }
-
-    const emailValidation = UfscEmailSchema.safeParse(ufscEmail);
-    if (!emailValidation.success) {
-      setError(
-        emailValidation.error.errors[0]?.message ??
-        'Use seu e-mail institucional UFSC (@grad.ufsc.br, @posgrad.ufsc.br ou @ufsc.br)'
-      );
       setErrorShakeKey((k) => k + 1);
       return;
     }
@@ -327,18 +340,20 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setIsVerifying(true);
     setChecklistStep(1);
 
-    const challengePromise = sendUfscOtpCode(emailValidation.data);
+    const challengePromise = sendUfscOtpCode(validation.data.ufscEmail);
     const t1 = window.setTimeout(() => setChecklistStep(2), 100);
     const t2 = window.setTimeout(() => setChecklistStep(3), 220);
     const t3 = window.setTimeout(() => {
       void challengePromise
         .then((challenge) => {
+          const nowIso = new Date().toISOString();
           setPendingSession({
             name: validation.data.name,
-            cpfMasked: maskCpf(validation.data.cpf),
             affiliation: validation.data.affiliation,
             ufscEmail: challenge.email,
-            verifiedAt: new Date().toISOString(),
+            verifiedAt: nowIso,
+            lgpdAcceptedAt: nowIso,
+            lgpdTermsVersion: '2026-11',
           });
           setIsVerifying(false);
           setOtpChallenge(challenge);
@@ -609,7 +624,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             goToStep(4);
                           }}
                         >
-                          Já tenho conta Gov.br
+                          Já tenho conta UFSC
                         </button>
                       </div>
                     </StepSlide>
@@ -1072,7 +1087,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
                       {/* Trust statement */}
                       <p className="text-xs text-[var(--label-secondary)] mt-4 leading-relaxed">
-                        Você não precisa caminhar no escuro ou sozinho. Complete a identificação Gov.br para entrar em grupos de caminhada monitorada.
+                        Você não precisa caminhar no escuro ou sozinho. Complete a verificação institucional UFSC para entrar em grupos de caminhada monitorada.
                       </p>
 
                       {/* Primary Full-Width Apple Pill CTA */}
@@ -1085,14 +1100,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             : 'bg-[#111827] text-white hover:bg-[#1F2937] shadow-sm'
                             }`}
                         >
-                          <span>Validar acesso Gov.br</span>
+                          <span>Validar acesso UFSC</span>
                           <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                         </button>
                       </div>
                     </StepSlide>
                   )}
 
-                  {/* STEP 4: INTERACTIVE WELCOMEBACK TRIO + GOV.BR + @UFSC.BR OTP */}
+                  {/* STEP 4: INTERACTIVE WELCOMEBACK TRIO + UFSC LGPD + @UFSC.BR 6-DIGIT OTP */}
                   {step === 4 && (
                     <StepSlide
                       key={otpChallenge ? 'step-4-otp' : 'step-4'}
@@ -1105,7 +1120,35 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                           challenge={otpChallenge}
                           darkMode={darkMode}
                           onVerifyCode={async (code) => {
-                            await verifyUfscOtpCode(otpChallenge.email, code);
+                            const res: OtpVerifyResult = await verifyUfscOtpCode(otpChallenge.email, code);
+                            let serverWomenStatus = res.womenSpaceStatus;
+                            if (res.mode === 'supabase' && res.userId && isBackendActive()) {
+                              const synced = await upsertUserProfile({
+                                userId: res.userId,
+                                name: pendingSession?.name ?? name.trim(),
+                                ufscEmail: res.email,
+                                affiliation: pendingSession?.affiliation ?? affiliation.trim(),
+                                selectedBuildings,
+                                timeSlot,
+                                lgpdTermsVersion: pendingSession?.lgpdTermsVersion ?? '2026-11',
+                                lgpdAcceptedAt:
+                                  pendingSession?.lgpdAcceptedAt ?? new Date().toISOString(),
+                              });
+                              serverWomenStatus = synced.womenSpaceStatus;
+                            }
+                            setPendingSession((prev) => {
+                              if (!prev) return prev;
+                              return {
+                                ...prev,
+                                ...(res.userId ? { userId: res.userId } : {}),
+                                womenSpaceStatus: resolveWomenSpaceStatus(
+                                  prev.ufscEmail ?? res.email,
+                                  prev.name,
+                                  serverWomenStatus
+                                ),
+                              };
+                            });
+                            return { ...res, womenSpaceStatus: serverWomenStatus };
                           }}
                           onResendCode={async () => {
                             const refreshed = await sendUfscOtpCode(otpChallenge.email);
@@ -1113,7 +1156,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             return refreshed;
                           }}
                           onBack={() => setOtpChallenge(null)}
-                          onVerified={() => {
+                          onVerified={(result) => {
+                            setPendingSession((prev) => {
+                              if (!prev) return prev;
+                              return {
+                                ...prev,
+                                ...(result?.userId ? { userId: result.userId } : {}),
+                                womenSpaceStatus: resolveWomenSpaceStatus(
+                                  prev.ufscEmail ?? otpChallenge.email,
+                                  prev.name,
+                                  result?.womenSpaceStatus ?? prev.womenSpaceStatus
+                                ),
+                              };
+                            });
                             setOtpChallenge(null);
                             setDirection(1);
                             setStep(5);
@@ -1136,9 +1191,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             setAffiliation(val);
                             if (error) setError(null);
                           }}
-                          cpf={cpf}
-                          onCpfChange={(val) => {
-                            setCpf(val);
+                          lgpdAccepted={lgpdAccepted}
+                          onLgpdAcceptedChange={(val) => {
+                            setLgpdAccepted(val);
                             if (error) setError(null);
                           }}
                           error={error}
@@ -1148,7 +1203,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                           corridorLabel={corridorLabel}
                           darkMode={darkMode}
                           onAutofillDemo={handleAutofillDemo}
-                          onSubmit={handleGovBrSubmit}
+                          onSubmit={handleAuthSubmit}
                           onBack={() => goToStep(3)}
                         />
                       )}
@@ -1243,7 +1298,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                               }`}
                           >
                             <ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" aria-hidden="true" />
-                            <span>{pendingSession.cpfMasked}</span>
+                            <span>{pendingSession.ufscEmail ?? 'Conta UFSC'}</span>
                             <span
                               className={darkMode ? 'text-white/25' : 'text-[#CBD5E1]'}
                               aria-hidden="true"

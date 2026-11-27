@@ -11,18 +11,25 @@ import {
   type SparkleFrame,
 } from '../../lib/verification/motion';
 import type { OtpChallenge } from '../../services/ufscOtpAuth';
+import type { WomenSpaceStatus } from '../../types/campus';
+import { IS_DEMO_ALLOWED } from '../../utils/envFlags';
 import styles from './VerificationCodeOtp.module.css';
+
+export interface OtpVerifiedResult {
+  userId?: string;
+  womenSpaceStatus?: WomenSpaceStatus;
+}
 
 export interface VerificationCodeOtpProps {
   challenge: OtpChallenge;
   darkMode?: boolean;
-  onVerifyCode: (code: string) => Promise<void>;
+  onVerifyCode: (code: string) => Promise<unknown>;
   onResendCode: () => Promise<OtpChallenge | null>;
   onBack: () => void;
-  onVerified: () => void;
+  onVerified: (result?: OtpVerifiedResult) => void;
 }
 
-const CODE_LENGTH = 4;
+const CODE_LENGTH = 6;
 
 const INITIAL_SPARKLES: SparkleFrame[] = SPARKLE_SPECS.map((spec) =>
   computeSparkleFrame(spec, 0)
@@ -50,7 +57,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
   const [tiltDeg, setTiltDeg] = useState(0);
   const [caretAlpha, setCaretAlpha] = useState(1);
   const [sparkles, setSparkles] = useState<SparkleFrame[]>(INITIAL_SPARKLES);
-  const [waveIntensities, setWaveIntensities] = useState<number[]>([0, 0, 0, 0]);
+  const [waveIntensities, setWaveIntensities] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [checkDrawProgress, setCheckDrawProgress] = useState(0);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -98,7 +105,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
       if (verifiedAtRef.current !== null) {
         const waveElapsed = nowMs - verifiedAtRef.current;
         setCheckDrawProgress(Math.min(1, waveElapsed / 440));
-        setWaveIntensities([0, 1, 2, 3].map((i) => computePillWaveIntensity(i, waveElapsed)));
+        setWaveIntensities([0, 1, 2, 3, 4, 5].map((i) => computePillWaveIntensity(i, waveElapsed)));
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -116,19 +123,31 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
     setError(null);
 
     try {
-      await onVerifyCode(digits);
+      const rawResult = await onVerifyCode(digits);
+      const verifyResult: OtpVerifiedResult | undefined =
+        rawResult && typeof rawResult === 'object'
+          ? {
+              userId:
+                typeof (rawResult as { userId?: unknown }).userId === 'string'
+                  ? (rawResult as { userId: string }).userId
+                  : undefined,
+              womenSpaceStatus: (rawResult as { womenSpaceStatus?: WomenSpaceStatus })
+                .womenSpaceStatus,
+            }
+          : undefined;
+
       verifiedAtRef.current = performance.now();
       setIsVerified(true);
       setIsSubmitting(false);
 
       if (prefersReducedMotion) {
         setCheckDrawProgress(1);
-        setWaveIntensities([0.3, 0.3, 0.3, 0.3]);
+        setWaveIntensities([0.3, 0.3, 0.3, 0.3, 0.3, 0.3]);
       }
 
       const celebrationMs = prefersReducedMotion ? 140 : 920;
       finishTimerRef.current = window.setTimeout(() => {
-        onVerified();
+        onVerified(verifyResult);
       }, celebrationMs);
     } catch (err) {
       verificationLockRef.current = false;
@@ -156,7 +175,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
   };
 
   const handleQuickFillDemo = () => {
-    if (!challenge.devCodeHint || isVerified || isSubmitting) return;
+    if (!IS_DEMO_ALLOWED || !challenge.devCodeHint || isVerified || isSubmitting) return;
     const digits = challenge.devCodeHint.replace(/\D/g, '').slice(0, CODE_LENGTH);
     setCode(digits);
     setError(null);
@@ -202,7 +221,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
           type="button"
           onClick={onBack}
           disabled={isSubmitting || isVerified}
-          className={`min-h-[44px] inline-flex items-center gap-1 pl-2 pr-3.5 rounded-full border text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
+          className={`min-h-[44px] inline-flex items-center gap-1 pl-2 pr-3.5 rounded-full border text-xs font-medium transition-all active:scale-[0.97] cursor-pointer disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
             darkMode
               ? 'bg-white/10 hover:bg-white/15 border-white/12 text-[#ECECED]'
               : 'bg-[#EFF3F8] hover:bg-[#E2E8F0] border-[#D5E0EE] text-[#0F172A]'
@@ -359,7 +378,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
             </span>
           ) : (
             <>
-              Enviamos um código de 4 dígitos
+              Enviamos um código de 6 dígitos
               <br />
               para{' '}
               <span className={`font-medium ${darkMode ? 'text-[#ECECED]' : 'text-[#0F172A]'}`}>
@@ -370,7 +389,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
         </p>
       </div>
 
-      {/* 4 Pill Code Inputs with Soft Cool Active Glow & Gaussian Green Wave */}
+      {/* 6 Pill Code Inputs with Soft Cool Active Glow & Gaussian Green Wave */}
       <div className="relative z-10 mt-5 mb-4">
         <div
           className={styles.pillRow}
@@ -382,7 +401,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
-            aria-label="Código de verificação de 4 dígitos"
+            aria-label="Código de verificação de 6 dígitos"
             value={code}
             onChange={(e) => handleCodeChange(e.target.value)}
             disabled={isSubmitting || isVerified}
@@ -390,7 +409,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
             className={styles.hiddenOtpInput}
           />
 
-          {[0, 1, 2, 3].map((slotIdx) => {
+          {[0, 1, 2, 3, 4, 5].map((slotIdx) => {
             const digit = code[slotIdx] ?? '';
             const isActive = slotIdx === activeIndex && !isVerified;
             const wave = waveIntensities[slotIdx] ?? 0;
@@ -464,12 +483,12 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
       {/* Footer Actions: Sandbox 1-tap Demo Pill + Resend */}
       {!isVerified && (
         <div className="relative z-10 mt-3 flex flex-wrap items-center justify-center gap-2">
-          {challenge.mode === 'sandbox' && challenge.devCodeHint && (
+          {IS_DEMO_ALLOWED && challenge.mode === 'sandbox' && challenge.devCodeHint && (
             <button
               type="button"
               onClick={handleQuickFillDemo}
               disabled={isSubmitting}
-              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer disabled:opacity-50 ${
+              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
                 darkMode
                   ? 'bg-white text-[#0F0F12] hover:bg-white/92'
                   : 'bg-[#111827] text-white hover:bg-[#1F2937]'
@@ -483,7 +502,7 @@ export const VerificationCodeOtp: React.FC<VerificationCodeOtpProps> = ({
             type="button"
             onClick={() => void handleResend()}
             disabled={isResending || isSubmitting}
-            className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+            className={`min-h-[44px] px-4 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
               darkMode
                 ? 'bg-white/8 hover:bg-white/14 border-white/12 text-[#C8C7CE] hover:text-white'
                 : 'bg-[#EFF3F8] hover:bg-[#E2E8F0] border-[#D5E0EE] text-[#0F172A]'

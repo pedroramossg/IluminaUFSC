@@ -1,8 +1,18 @@
 import React from 'react';
-import { ArrowLeftRight, Users, Lightbulb, AlertTriangle, ShieldAlert, Satellite, Map as MapIcon } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Users,
+  Lightbulb,
+  AlertTriangle,
+  ShieldAlert,
+  Satellite,
+  Map as MapIcon,
+  LocateFixed,
+} from 'lucide-react';
 import { LiquidGlassSurface } from '../ui/LiquidGlassSurface';
 import { SfIcon } from '../ui/SfIcon';
 import { UFSC_LANDMARKS } from '../../data/ufscTrindade';
+import type { GeoStatus } from '../../hooks/useCampusGeolocation';
 import type { MapLayerFilters, MapStyle } from './CampusMap';
 
 export interface RouteControlsOverlayProps {
@@ -17,6 +27,10 @@ export interface RouteControlsOverlayProps {
   onToggleNightMap: () => void;
   onToggleMapStyle?: () => void;
   onOpenReportsShortcut?: () => void;
+  onRequestMyLocation?: () => void;
+  geoStatus?: GeoStatus;
+  hasUserLocation?: boolean;
+  geoBanner?: React.ReactNode;
 }
 
 const FILTER_CHIPS: Array<{
@@ -46,6 +60,10 @@ export const RouteControlsOverlay: React.FC<RouteControlsOverlayProps> = ({
   onToggleNightMap,
   onToggleMapStyle,
   onOpenReportsShortcut,
+  onRequestMyLocation,
+  geoStatus = 'idle',
+  hasUserLocation = false,
+  geoBanner,
 }) => {
   const handleOriginChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const nextOrigin = e.target.value;
@@ -199,6 +217,33 @@ export const RouteControlsOverlay: React.FC<RouteControlsOverlayProps> = ({
             </button>
           )}
 
+          {onRequestMyLocation && (
+            <button
+              type="button"
+              onClick={onRequestMyLocation}
+              aria-pressed={Boolean(hasUserLocation)}
+              className={`min-h-[44px] px-3 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 border transition-all duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap ${
+                hasUserLocation
+                  ? isNightMap
+                    ? 'bg-[#5EC2F3] text-[#0F172A] border-[#5EC2F3] font-semibold shadow-[0_2px_10px_rgba(94,194,243,0.3)]'
+                    : 'bg-[#007AFF] text-white border-[#007AFF] font-semibold shadow-[0_2px_8px_rgba(0,122,255,0.28)]'
+                  : isNightMap
+                    ? 'bg-[#132033]/90 text-[#F8FAFC] border-white/15 hover:border-[#5EC2F3]/60'
+                    : 'bg-[#F8FAFC] text-[#0F172A] border-[#D5E0EE] hover:border-[#007AFF]/60'
+              }`}
+            >
+              <LocateFixed
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  geoStatus === 'requesting' ? 'motion-safe:animate-spin' : ''
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {geoStatus === 'requesting' ? 'Localizando...' : 'Minha localização'}
+              </span>
+            </button>
+          )}
+
           {FILTER_CHIPS.map(({ key, label, Icon }) => {
             const active = filters[key];
             return (
@@ -224,6 +269,8 @@ export const RouteControlsOverlay: React.FC<RouteControlsOverlayProps> = ({
           })}
         </div>
       </LiquidGlassSurface>
+
+      {geoBanner}
     </div>
   );
 };

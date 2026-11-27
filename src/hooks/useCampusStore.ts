@@ -20,10 +20,11 @@ import type {
   RouteMode,
   RouteResult,
   ReportCategory,
+  Coordinates,
 } from '../types/campus';
 import { getSeedCampusState, UFSC_LANDMARKS } from '../data/ufscTrindade';
 import { findRoute } from '../engine/routing';
-import { loadCampusState, saveCampusState } from '../security/storage';
+import { loadCampusState, saveCampusState, CAMPUS_STORAGE_KEY } from '../security/storage';
 import {
   LightRatingSchema,
   ReportSubmissionSchema,
@@ -31,16 +32,45 @@ import {
   ScheduledDepartureSchema,
   WalkingGroupCreationSchema,
   CompanionMatchSchema,
+  UfscEmailSchema,
+  isSafeText,
 } from '../security/schemas';
 import {
   canUseWomenOnlyGroups,
   isMemberEligibleForWomenOnly,
 } from '../security/genderGuard';
+import { dataUrlToBlob } from '../security/fileValidation';
+import { IS_DEMO_ALLOWED } from '../utils/envFlags';
+import {
+  blockUserRemote,
+  createIncidentReportRemote,
+  createWalkingGroupRemote,
+  deleteAccountRemote,
+  fetchCampusSnapshot,
+  fetchCurrentUserProfile,
+  isBackendActive,
+  joinWalkingGroupRemote,
+  leaveWalkingGroupRemote,
+  removeGroupMemberRemote,
+  reportSafetyAbuseRemote,
+  sendGroupMessageRemote,
+  submitEdgeRatingRemote,
+  submitLampPostReportRemote,
+  subscribeCampusRealtime,
+  toggleMessageReactionRemote,
+  uploadReportEvidenceRemote,
+  upsertUserProfile,
+  vouchWomanAccountRemote,
+  type SafetyAbuseReason,
+} from '../services/campusBackend';
+import { getCurrentSupabaseUser, signOutUfscAuth } from '../services/ufscOtpAuth';
 import { pickTrioVariant } from '../components/mascot/TrioMascotBadge';
 import { useHaptics } from './useHaptics';
 
 const SYNC_CHANNEL_NAME = 'rua-escura-campus-sync';
 const LANDMARK_LABEL_BY_ID = new Map(UFSC_LANDMARKS.map((l) => [l.id, l.shortName]));
+const IS_TEST_ENV =
+  (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === 'test';
 
 function createMessageId(): string {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -81,8 +111,28 @@ export interface CreateWalkingGroupInput {
   maxSeats?: number;
 }
 
+export interface UpdateLampPostOptions {
+  burnReason?: LampPost['burnReason'];
+  coords?: Coordinates | null;
+}
+
+export interface UpdateLampPostResult {
+  success: boolean;
+  appliedStatus: LampPostStatus;
+  quorumPending?: boolean;
+  message?: string;
+  error?: string;
+}
+
+export interface SafetyAbuseInput {
+  targetUserId?: string;
+  targetGroupId?: string;
+  targetReportId?: string;
+  reason: SafetyAbuseReason;
+  details?: string;
+}
+
 export interface CampusStoreContextType {
-  // State
   version: number;
   onboardingCompleted: boolean;
   selectedBuildings: string[];
@@ -105,13 +155,13 @@ export interface CampusStoreContextType {
     time: string;
     updatedAt: string;
   };
+  blockedUserIds: string[];
+  vouchedEmails: string[];
 
-  // Computed routes
   brightestRoute: RouteResult;
   fastestRoute: RouteResult;
   activeRoute: RouteResult;
 
-  // Actions
   completeOnboarding: (params: {
     selectedBuildings: string[];
     timeSlot: string;
@@ -121,8 +171,8 @@ export interface CampusStoreContextType {
   updateLampPostStatus: (
     postId: string,
     status: LampPostStatus,
-    burnReason?: LampPost['burnReason']
-  ) => void;
+    burnReasonOrOptions?: LampPost['burnReason'] | UpdateLampPostOptions
+  ) => UpdateLampPostResult | Promise<UpdateLampPostResult>;
   rateEdgeLighting: (edgeId: string, rating: number) => { success: boolean; error?: string };
   submitReport: (input: {
     category: ReportCategory;
@@ -131,13 +181,13 @@ export interface CampusStoreContextType {
     isConfidential?: boolean;
     photoThumbnailUrl?: string;
   }) => { success: boolean; error?: string; report?: IncidentReport };
-  toggleJoinCompanion: (companionId: string) => void;
+  toggleJoinCompanion: (companionId: string) => { success: boolean; error?: string };
   createWalkingGroup: (
     input: CreateWalkingGroupInput
   ) => { success: boolean; error?: string; group?: CompanionMatch };
   sendChatMessage: (companionId: string, text: string) => { success: boolean; error?: string };
   reactToChatMessage: (channelId: string, messageId: string, emoji: string) => void;
-  sendArrivalCheckIn: (channelId: string) => void;
+  sendArrivalCheckIn: (channelId: string) => { success: boolean; error?: string };
   setRouteEndpoints: (originId: string, destinationId: string) => void;
   swapEndpoints: () => void;
   setRouteMode: (mode: RouteMode) => void;
@@ -147,6 +197,24 @@ export interface CampusStoreContextType {
   setHapticsEnabled: (enabled: boolean) => void;
   resetSessionOnly: () => void;
   resetAllDemoData: () => void;
+  vouchWomanByEmail: (email: string) => Promise<{
+    success: boolean;
+    verified?: boolean;
+    vouchCount?: number;
+    message?: string;
+    error?: string;
+  }>;
+  reportSafetyAbuse: (input: SafetyAbuseInput) => Promise<{
+    success: boolean;
+    revoked?: boolean;
+    error?: string;
+  }>;
+  blockUser: (userId: string) => Promise<{ success: boolean; error?: string }>;
+  removeMemberFromGroup: (
+    groupId: string,
+    memberId: string
+  ) => Promise<{ success: boolean; error?: string }>;
+  deleteMyAccount: () => Promise<{ success: boolean; error?: string }>;
 }
 
 const CampusStoreContext = createContext<CampusStoreContextType | null>(null);
@@ -174,6 +242,42 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const timersRef = useRef<number[]>([]);
 
+  const updateState = useCallback(
+    (updater: (prev: PersistedCampusState) => PersistedCampusState) => {
+      setState((prev) => {
+        const next = updater(prev);
+        saveCampusState(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const refreshFromBackend = useCallback(async (explicitUserId?: string) => {
+    if (!isBackendActive() || IS_TEST_ENV) return;
+    try {
+      const uid = explicitUserId ?? stateRef.current.userSession?.userId;
+      const snapshot = await fetchCampusSnapshot(uid);
+      if (!snapshot) return;
+
+      updateState((prev) => ({
+        ...prev,
+        posts: snapshot.posts.length > 0 ? snapshot.posts : prev.posts,
+        edgeRatings:
+          Object.keys(snapshot.edgeRatings).length > 0
+            ? snapshot.edgeRatings
+            : prev.edgeRatings,
+        reports: snapshot.reports,
+        // Em produção conectada ao Supabase autenticado, não injeta colegas fictícios
+        companionMatches: uid ? snapshot.companionMatches : [],
+        chatMessages: uid ? snapshot.chatMessages : {},
+        blockedUserIds: snapshot.blockedUserIds,
+      }));
+    } catch {
+      // Mantém último estado resiliente em offline temporário
+    }
+  }, [updateState]);
+
   const broadcastSync = useCallback(
     (
       message:
@@ -190,9 +294,54 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
     []
   );
 
+  // Hidratação Supabase + Realtime multiusuário (ativo apenas fora de testes quando env configurada)
+  useEffect(() => {
+    if (initialState || IS_TEST_ENV || !isBackendActive()) return;
+
+    let disposed = false;
+    let unsubscribeRealtime: (() => void) | null = null;
+
+    const initBackend = async () => {
+      try {
+        const authUser = await getCurrentSupabaseUser();
+        if (disposed) return;
+
+        let activeUserId = authUser?.id;
+        if (activeUserId) {
+          const profile = await fetchCurrentUserProfile(activeUserId);
+          if (!disposed && profile) {
+            updateState((prev) => ({
+              ...prev,
+              onboardingCompleted: true,
+              selectedBuildings: profile.selectedBuildings,
+              timeSlot: profile.timeSlot,
+              userSession: profile.session,
+            }));
+          }
+        }
+
+        await refreshFromBackend(activeUserId);
+        if (!disposed) {
+          unsubscribeRealtime = subscribeCampusRealtime(() => {
+            void refreshFromBackend(stateRef.current.userSession?.userId ?? activeUserId);
+          });
+        }
+      } catch {
+        // Mantém resiliência offline
+      }
+    };
+
+    void initBackend();
+
+    return () => {
+      disposed = true;
+      unsubscribeRealtime?.();
+    };
+  }, [initialState, refreshFromBackend, updateState]);
+
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === 'rua_escura_campus_state_v1' && event.newValue && !initialState) {
+      if (event.key === CAMPUS_STORAGE_KEY && event.newValue && !initialState) {
         setState(loadCampusState());
       }
     };
@@ -291,17 +440,6 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
     };
   }, [initialState]);
 
-  const updateState = useCallback(
-    (updater: (prev: PersistedCampusState) => PersistedCampusState) => {
-      setState((prev) => {
-        const next = updater(prev);
-        saveCampusState(next);
-        return next;
-      });
-    },
-    []
-  );
-
   const completeOnboarding = useCallback(
     ({
       selectedBuildings,
@@ -329,18 +467,53 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         activeDestinationId,
       }));
       haptics.trigger('success');
+
+      if (!IS_TEST_ENV && isBackendActive() && session.userId && session.ufscEmail) {
+        void upsertUserProfile({
+          userId: session.userId,
+          name: session.name,
+          ufscEmail: session.ufscEmail,
+          affiliation: session.affiliation,
+          selectedBuildings,
+          timeSlot,
+          lgpdTermsVersion: session.lgpdTermsVersion ?? '2026-11',
+          lgpdAcceptedAt: session.lgpdAcceptedAt ?? new Date().toISOString(),
+        })
+          .then(({ womenSpaceStatus }) => {
+            updateState((prev) =>
+              prev.userSession
+                ? {
+                    ...prev,
+                    userSession: { ...prev.userSession, womenSpaceStatus },
+                  }
+                : prev
+            );
+            return refreshFromBackend(session.userId);
+          })
+          .catch(() => {});
+      }
     },
-    [updateState, haptics]
+    [updateState, haptics, refreshFromBackend]
   );
 
   const updateLampPostStatus = useCallback(
-    (postId: string, status: LampPostStatus, burnReason?: LampPost['burnReason']) => {
+    (
+      postId: string,
+      status: LampPostStatus,
+      burnReasonOrOptions?: LampPost['burnReason'] | UpdateLampPostOptions
+    ): UpdateLampPostResult | Promise<UpdateLampPostResult> => {
+      const opts: UpdateLampPostOptions =
+        typeof burnReasonOrOptions === 'string' || burnReasonOrOptions === undefined
+          ? { burnReason: burnReasonOrOptions }
+          : burnReasonOrOptions;
+
+      // shortcut: em modo offline/local sem Supabase, aplica otimista sem RPC de quórum distribuído
       updateState((prev) => ({
         ...prev,
         posts: prev.posts.map((post) => {
           if (post.id !== postId) return post;
           const nextBurnReason =
-            status === 'queimado' ? burnReason ?? post.burnReason : undefined;
+            status === 'queimado' ? opts.burnReason ?? post.burnReason : undefined;
           return {
             ...post,
             status,
@@ -350,8 +523,56 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         }),
       }));
       haptics.trigger('medium');
+
+      if (!IS_TEST_ENV && isBackendActive() && stateRef.current.userSession?.userId) {
+        return submitLampPostReportRemote({
+          postId,
+          status,
+          burnReason: opts.burnReason,
+          coords: opts.coords,
+        })
+          .then((remoteRes) => {
+            if (remoteRes.appliedStatus !== status) {
+              updateState((prev) => ({
+                ...prev,
+                posts: prev.posts.map((post) =>
+                  post.id === postId
+                    ? {
+                        ...post,
+                        status: remoteRes.appliedStatus,
+                        burnReason:
+                          remoteRes.appliedStatus === 'queimado' ? opts.burnReason : undefined,
+                        lastUpdated: new Date().toISOString(),
+                      }
+                    : post
+                ),
+              }));
+            }
+            return {
+              success: true,
+              appliedStatus: remoteRes.appliedStatus,
+              quorumPending: remoteRes.quorumPending,
+              message: remoteRes.quorumPending
+                ? 'Poste em verificação (oscilando) — aguardando 2º relato ou confirmação por GPS próximo.'
+                : undefined,
+            };
+          })
+          .catch((err) => {
+            void refreshFromBackend();
+            return {
+              success: false,
+              appliedStatus: status,
+              error:
+                err instanceof Error
+                  ? err.message
+                  : 'Não foi possível registrar atualização do poste.',
+            };
+          });
+      }
+
+      return { success: true, appliedStatus: status, quorumPending: false };
     },
-    [updateState, haptics]
+    [updateState, haptics, refreshFromBackend]
   );
 
   const rateEdgeLighting = useCallback(
@@ -392,6 +613,11 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
           },
         };
       });
+
+      const uid = stateRef.current.userSession?.userId;
+      if (!IS_TEST_ENV && isBackendActive() && uid) {
+        void submitEdgeRatingRemote({ edgeId, userId: uid, rating }).catch(() => {});
+      }
 
       haptics.trigger('selection');
       return { success: true };
@@ -446,29 +672,118 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         reports: [newReport, ...prev.reports],
       }));
 
+      const uid = stateRef.current.userSession?.userId;
+      if (!IS_TEST_ENV && isBackendActive() && uid) {
+        void (async () => {
+          try {
+            let photoStoragePath: string | undefined;
+            let signedUrl: string | undefined;
+            if (
+              validation.data.photoThumbnailUrl &&
+              validation.data.photoThumbnailUrl.startsWith('data:image/')
+            ) {
+              const blob = dataUrlToBlob(validation.data.photoThumbnailUrl);
+              const uploaded = await uploadReportEvidenceRemote(uid, blob);
+              photoStoragePath = uploaded.storagePath;
+              signedUrl = uploaded.signedUrl;
+            }
+            const created = await createIncidentReportRemote({
+              userId: uid,
+              category: newReport.category,
+              locationName: newReport.locationName,
+              locationNodeId: newReport.locationNodeId,
+              description: newReport.description,
+              isConfidential: newReport.isConfidential,
+              photoStoragePath,
+            });
+            updateState((prev) => ({
+              ...prev,
+              reports: prev.reports.map((rep) =>
+                rep.id === newId
+                  ? {
+                      ...rep,
+                      id: created.id,
+                      ...(photoStoragePath ? { photoStoragePath } : {}),
+                      ...(signedUrl ? { photoThumbnailUrl: signedUrl } : {}),
+                    }
+                  : rep
+              ),
+            }));
+          } catch {
+            // Rollback fica a cargo do próximo refresh caso rate limit ou RLS rejeite
+            void refreshFromBackend(uid);
+          }
+        })();
+      }
+
       haptics.trigger('success');
       return { success: true, report: newReport };
     },
-    [updateState, haptics]
+    [updateState, haptics, refreshFromBackend]
   );
 
   const toggleJoinCompanion = useCallback(
-    (companionId: string) => {
+    (companionId: string): { success: boolean; error?: string } => {
       const target = stateRef.current.companionMatches.find((c) => c.id === companionId);
-      if (target?.womenOnly && !canUseWomenOnlyGroups(stateRef.current.userSession)) {
+      if (!target) {
         haptics.trigger('error');
-        return;
+        return { success: false, error: 'Grupo ou colega não encontrado.' };
       }
 
+      if (target.womenOnly && !canUseWomenOnlyGroups(stateRef.current.userSession)) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Acesso restrito a contas verificadas no Espaço Feminino.',
+        };
+      }
+
+      const blockedSet = new Set(stateRef.current.blockedUserIds ?? []);
+      if (blockedSet.has(target.creatorId ?? target.id)) {
+        haptics.trigger('error');
+        return { success: false, error: 'Não é possível ingressar neste grupo.' };
+      }
+
+      const occupiedSeats = target.isGroup
+        ? (target.members?.length ?? 0) + (target.isUserJoined ? 1 : 0)
+        : target.isUserJoined
+          ? 2
+          : 1;
+
+      if (
+        !target.isUserJoined &&
+        typeof target.maxSeats === 'number' &&
+        occupiedSeats >= target.maxSeats
+      ) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Este grupo já atingiu o limite de vagas.',
+        };
+      }
+
+      const willJoin = !target.isUserJoined;
       updateState((prev) => ({
         ...prev,
         companionMatches: prev.companionMatches.map((comp) =>
-          comp.id === companionId ? { ...comp, isUserJoined: !comp.isUserJoined } : comp
+          comp.id === companionId ? { ...comp, isUserJoined: willJoin } : comp
         ),
       }));
       haptics.trigger('selection');
+
+      const uid = stateRef.current.userSession?.userId;
+      if (!IS_TEST_ENV && isBackendActive() && uid && target.isGroup) {
+        const remoteCall = willJoin
+          ? joinWalkingGroupRemote(companionId)
+          : leaveWalkingGroupRemote(companionId);
+        void remoteCall.catch(() => {
+          void refreshFromBackend(uid);
+        });
+      }
+
+      return { success: true };
     },
-    [updateState, haptics]
+    [updateState, haptics, refreshFromBackend]
   );
 
   const createWalkingGroup = useCallback(
@@ -514,7 +829,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
       const fallbackPeer = eligiblePool[0];
       const finalPeers = selectedPeers.length > 0 ? selectedPeers : fallbackPeer ? [fallbackPeer] : [];
 
-      if (womenOnly && finalPeers.length === 0) {
+      if (womenOnly && finalPeers.length === 0 && !isBackendActive()) {
         haptics.trigger('error');
         return {
           success: false,
@@ -529,7 +844,9 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         mascotVariant: pickTrioVariant(index),
       }));
 
+      const currentUserId = stateRef.current.userSession?.userId;
       const groupId = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const inviteToken = `inv-${Math.random().toString(36).slice(2, 10)}`;
       const currentUserName = stateRef.current.userSession?.name ?? 'Você';
       const cleanedMeetingPoint = meetingPoint?.trim() || undefined;
       const newGroup: CompanionMatch = {
@@ -546,22 +863,25 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         isGroup: true,
         groupTitle: title,
         members,
+        creatorId: currentUserId ?? 'user-current',
+        inviteToken,
         ...(cleanedMeetingPoint ? { meetingPoint: cleanedMeetingPoint } : {}),
         ...(womenOnly ? { womenOnly: true } : {}),
         ...(maxSeats ? { maxSeats } : {}),
       };
 
+      const welcomeText = `${currentUserName} criou o grupo "${title}" (${routeLabel} • saída ${departureTime}).`;
       const welcomeResponder = members[0];
       const welcomeMessages: ChatMessage[] = [
         {
           id: createMessageId(),
           senderId: 'system',
           senderName: 'Grupo criado',
-          text: `${currentUserName} criou o grupo "${title}" (${routeLabel} • saída ${departureTime}).`,
+          text: welcomeText,
           timestamp: new Date().toISOString(),
           isSystem: true,
         },
-        ...(welcomeResponder
+        ...(welcomeResponder && !isBackendActive() && IS_DEMO_ALLOWED
           ? [
               {
                 id: createMessageId(),
@@ -589,15 +909,70 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         initialMessages: welcomeMessages,
       });
 
+      if (!IS_TEST_ENV && isBackendActive() && currentUserId) {
+        void createWalkingGroupRemote({
+          creatorId: currentUserId,
+          creatorName: currentUserName,
+          title,
+          originId,
+          destinationId,
+          departureTime,
+          meetingPoint: cleanedMeetingPoint,
+          womenOnly,
+          maxSeats,
+          welcomeText,
+        })
+          .then(({ id: remoteGroupId, inviteToken: remoteInvite }) => {
+            updateState((prev) => {
+              const existingMsgs = prev.chatMessages[groupId] ?? welcomeMessages;
+              const nextChatMessages = { ...prev.chatMessages };
+              delete nextChatMessages[groupId];
+              nextChatMessages[remoteGroupId] = existingMsgs;
+              return {
+                ...prev,
+                companionMatches: prev.companionMatches.map((g) =>
+                  g.id === groupId
+                    ? { ...g, id: remoteGroupId, inviteToken: remoteInvite }
+                    : g
+                ),
+                chatMessages: nextChatMessages,
+              };
+            });
+          })
+          .catch(() => {
+            void refreshFromBackend(currentUserId);
+          });
+      }
+
       haptics.trigger('success');
       return { success: true, group: newGroup };
     },
-    [updateState, broadcastSync, haptics]
+    [updateState, broadcastSync, haptics, refreshFromBackend]
   );
 
   const sendChatMessage = useCallback(
     (companionId: string, text: string): { success: boolean; error?: string } => {
-      const senderId = stateRef.current.userSession ? 'user-current' : 'demo-user';
+      const channelEntity = stateRef.current.companionMatches.find((c) => c.id === companionId);
+
+      if (channelEntity?.womenOnly && !canUseWomenOnlyGroups(stateRef.current.userSession)) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Mensagens neste grupo são exclusivas para contas femininas verificadas.',
+        };
+      }
+
+      if (channelEntity?.isGroup && !channelEntity.isUserJoined) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Entre no grupo antes de enviar mensagens.',
+        };
+      }
+
+      const senderId =
+        stateRef.current.userSession?.userId ??
+        (stateRef.current.userSession ? 'user-current' : 'demo-user');
       const senderName = stateRef.current.userSession?.name ?? 'Você';
 
       const validation = ChatMessageSchema.safeParse({
@@ -636,9 +1011,18 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         chatMessage: newMsg,
       });
 
-      // Bidirectional peer / group member reply simulation with typing dots + read receipt
-      const channelEntity = stateRef.current.companionMatches.find((c) => c.id === companionId);
-      if (channelEntity) {
+      const uid = stateRef.current.userSession?.userId;
+      if (!IS_TEST_ENV && isBackendActive() && uid) {
+        void sendGroupMessageRemote({
+          groupId: companionId,
+          senderId: uid,
+          senderName,
+          text: validation.data.text,
+        }).catch(() => {});
+      }
+
+      // Simulação de resposta automática APENAS sem backend e quando demo está liberada (nunca em PROD real)
+      if (!isBackendActive() && IS_DEMO_ALLOWED && channelEntity) {
         const pool =
           channelEntity.members && channelEntity.members.length > 0
             ? channelEntity.members.map((m) => ({ id: m.id, name: m.name }))
@@ -707,7 +1091,9 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
 
   const reactToChatMessage = useCallback(
     (channelId: string, messageId: string, emoji: string) => {
-      const reactorId = stateRef.current.userSession ? 'user-current' : 'demo-user';
+      const reactorId =
+        stateRef.current.userSession?.userId ??
+        (stateRef.current.userSession ? 'user-current' : 'demo-user');
       updateState((prev) => {
         const list = prev.chatMessages[channelId];
         if (!list) return prev;
@@ -741,19 +1127,44 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         emoji,
         reactorId,
       });
+
+      if (!IS_TEST_ENV && isBackendActive() && stateRef.current.userSession?.userId) {
+        void toggleMessageReactionRemote(messageId, emoji).catch(() => {});
+      }
+
       haptics.trigger('selection');
     },
     [updateState, broadcastSync, haptics]
   );
 
   const sendArrivalCheckIn = useCallback(
-    (channelId: string) => {
+    (channelId: string): { success: boolean; error?: string } => {
+      const channelEntity = stateRef.current.companionMatches.find((c) => c.id === channelId);
+
+      if (channelEntity?.womenOnly && !canUseWomenOnlyGroups(stateRef.current.userSession)) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Check-in restrito a contas verificadas no Espaço Feminino.',
+        };
+      }
+
+      if (channelEntity?.isGroup && !channelEntity.isUserJoined) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Entre no grupo antes de enviar check-in de chegada.',
+        };
+      }
+
       const senderName = stateRef.current.userSession?.name ?? 'Você';
+      const checkInText = `${senderName}: Cheguei bem ao destino pelo trajeto iluminado ✓`;
+      const uid = stateRef.current.userSession?.userId;
       const checkInMsg: ChatMessage = {
         id: createMessageId(),
-        senderId: 'system',
+        senderId: uid ?? 'system',
         senderName,
-        text: `${senderName}: Cheguei bem ao destino pelo trajeto iluminado ✓`,
+        text: checkInText,
         timestamp: new Date().toISOString(),
         isSystem: true,
       };
@@ -771,9 +1182,256 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         companionId: channelId,
         chatMessage: checkInMsg,
       });
+
+      if (!IS_TEST_ENV && isBackendActive() && uid) {
+        void sendGroupMessageRemote({
+          groupId: channelId,
+          senderId: uid,
+          senderName,
+          text: checkInText,
+          isSystem: true,
+        }).catch(() => {});
+      }
+
       haptics.trigger('success');
+      return { success: true };
     },
     [updateState, broadcastSync, haptics]
+  );
+
+  const vouchWomanByEmail = useCallback(
+    async (
+      rawEmail: string
+    ): Promise<{
+      success: boolean;
+      verified?: boolean;
+      vouchCount?: number;
+      message?: string;
+      error?: string;
+    }> => {
+      if (!canUseWomenOnlyGroups(stateRef.current.userSession)) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Apenas contas já verificadas no Espaço Feminino podem confirmar colegas.',
+        };
+      }
+
+      const parsed = UfscEmailSchema.safeParse(rawEmail);
+      if (!parsed.success) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: parsed.error.errors[0]?.message ?? 'Informe um e-mail @ufsc.br válido.',
+        };
+      }
+
+      const targetEmail = parsed.data;
+      const selfEmail = stateRef.current.userSession?.ufscEmail?.trim().toLowerCase();
+      if (selfEmail && targetEmail === selfEmail) {
+        haptics.trigger('error');
+        return { success: false, error: 'Você não pode confirmar o próprio e-mail.' };
+      }
+
+      if ((stateRef.current.vouchedEmails ?? []).includes(targetEmail)) {
+        return {
+          success: false,
+          error: 'Você já registrou confirmação para este e-mail.',
+        };
+      }
+
+      if (!IS_TEST_ENV && isBackendActive()) {
+        try {
+          const remote = await vouchWomanAccountRemote(targetEmail);
+          updateState((prev) => ({
+            ...prev,
+            vouchedEmails: [...(prev.vouchedEmails ?? []), targetEmail],
+          }));
+          haptics.trigger('success');
+          return {
+            success: true,
+            verified: remote.verified,
+            vouchCount: remote.vouchCount,
+            message: remote.verified
+              ? `Acesso de ${targetEmail} desbloqueado no Espaço Feminino!`
+              : `Confirmação registrada (${remote.vouchCount}/2) para ${targetEmail}.`,
+          };
+        } catch (err) {
+          haptics.trigger('error');
+          return {
+            success: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Não foi possível confirmar a colega no servidor.',
+          };
+        }
+      }
+
+      updateState((prev) => ({
+        ...prev,
+        vouchedEmails: [...(prev.vouchedEmails ?? []), targetEmail],
+      }));
+      haptics.trigger('success');
+      return {
+        success: true,
+        verified: false,
+        vouchCount: 1,
+        message: `Confirmação local registrada (1/2) para ${targetEmail}.`,
+      };
+    },
+    [updateState, haptics]
+  );
+
+  const reportSafetyAbuse = useCallback(
+    async (
+      input: SafetyAbuseInput
+    ): Promise<{ success: boolean; revoked?: boolean; error?: string }> => {
+      if (input.details && (!isSafeText(input.details) || input.details.length > 500)) {
+        haptics.trigger('error');
+        return { success: false, error: 'Detalhes contêm caracteres inválidos ou excedem o limite.' };
+      }
+
+      if (!IS_TEST_ENV && isBackendActive() && stateRef.current.userSession?.userId) {
+        try {
+          const res = await reportSafetyAbuseRemote(input);
+          if (input.targetReportId) {
+            updateState((prev) => ({
+              ...prev,
+              reports: prev.reports.map((rep) =>
+                rep.id === input.targetReportId
+                  ? { ...rep, reportedAbuseCount: (rep.reportedAbuseCount ?? 0) + 1 }
+                  : rep
+              ),
+            }));
+          }
+          haptics.trigger('success');
+          return { success: true, revoked: res.revoked };
+        } catch (err) {
+          haptics.trigger('error');
+          return {
+            success: false,
+            error:
+              err instanceof Error ? err.message : 'Não foi possível registrar a denúncia de segurança.',
+          };
+        }
+      }
+
+      if (input.targetReportId) {
+        updateState((prev) => ({
+          ...prev,
+          reports: prev.reports.map((rep) =>
+            rep.id === input.targetReportId
+              ? { ...rep, reportedAbuseCount: (rep.reportedAbuseCount ?? 0) + 1 }
+              : rep
+          ),
+        }));
+      }
+      haptics.trigger('success');
+      return { success: true, revoked: false };
+    },
+    [updateState, haptics]
+  );
+
+  const blockUser = useCallback(
+    async (targetUserId: string): Promise<{ success: boolean; error?: string }> => {
+      if (!targetUserId || targetUserId === stateRef.current.userSession?.userId) {
+        return { success: false, error: 'Participante inválido para bloqueio.' };
+      }
+
+      updateState((prev) => {
+        const nextBlocked = Array.from(new Set([...(prev.blockedUserIds ?? []), targetUserId]));
+        return {
+          ...prev,
+          blockedUserIds: nextBlocked,
+          companionMatches: prev.companionMatches.filter(
+            (comp) => comp.creatorId !== targetUserId && comp.id !== targetUserId
+          ),
+        };
+      });
+      haptics.trigger('warning');
+
+      const uid = stateRef.current.userSession?.userId;
+      if (!IS_TEST_ENV && isBackendActive() && uid) {
+        try {
+          await blockUserRemote(uid, targetUserId);
+        } catch (err) {
+          return {
+            success: false,
+            error: err instanceof Error ? err.message : 'Não foi possível sincronizar o bloqueio.',
+          };
+        }
+      }
+
+      return { success: true };
+    },
+    [updateState, haptics]
+  );
+
+  const removeMemberFromGroup = useCallback(
+    async (
+      groupId: string,
+      memberId: string
+    ): Promise<{ success: boolean; error?: string }> => {
+      const targetGroup = stateRef.current.companionMatches.find((g) => g.id === groupId);
+      if (!targetGroup || !targetGroup.isGroup) {
+        return { success: false, error: 'Grupo não encontrado.' };
+      }
+
+      const currentUid = stateRef.current.userSession?.userId ?? 'user-current';
+      if (targetGroup.creatorId && targetGroup.creatorId !== currentUid) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error: 'Apenas quem criou o grupo pode remover participantes.',
+        };
+      }
+
+      const removedMember = targetGroup.members?.find((m) => m.id === memberId);
+
+      updateState((prev) => {
+        const noticeMsg: ChatMessage = {
+          id: createMessageId(),
+          senderId: 'system',
+          senderName: 'Moderação do grupo',
+          text: `${removedMember?.name ?? 'Participante'} foi removido do grupo.`,
+          timestamp: new Date().toISOString(),
+          isSystem: true,
+        };
+        return {
+          ...prev,
+          companionMatches: prev.companionMatches.map((g) =>
+            g.id === groupId
+              ? {
+                  ...g,
+                  members: (g.members ?? []).filter((m) => m.id !== memberId),
+                }
+              : g
+          ),
+          chatMessages: {
+            ...prev.chatMessages,
+            [groupId]: [...(prev.chatMessages[groupId] ?? []), noticeMsg],
+          },
+        };
+      });
+      haptics.trigger('warning');
+
+      const uid = stateRef.current.userSession?.userId;
+      if (!IS_TEST_ENV && isBackendActive() && uid) {
+        try {
+          await removeGroupMemberRemote(groupId, memberId);
+        } catch (err) {
+          void refreshFromBackend(uid);
+          return {
+            success: false,
+            error: err instanceof Error ? err.message : 'Falha ao remover participante.',
+          };
+        }
+      }
+
+      return { success: true };
+    },
+    [updateState, haptics, refreshFromBackend]
   );
 
   const setRouteEndpoints = useCallback(
@@ -836,6 +1494,9 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
   );
 
   const resetSessionOnly = useCallback(() => {
+    if (!IS_TEST_ENV && isBackendActive()) {
+      void signOutUfscAuth().catch(() => {});
+    }
     updateState((prev) => ({
       ...prev,
       onboardingCompleted: false,
@@ -849,6 +1510,46 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
     updateState(() => seed);
     haptics.trigger('warning');
   }, [updateState, haptics]);
+
+  const deleteMyAccount = useCallback(async (): Promise<{
+    success: boolean;
+    error?: string;
+  }> => {
+    if (!IS_TEST_ENV && isBackendActive()) {
+      try {
+        await deleteAccountRemote();
+        await signOutUfscAuth().catch(() => {});
+      } catch (err) {
+        haptics.trigger('error');
+        return {
+          success: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível excluir seus dados do servidor agora.',
+        };
+      }
+    }
+
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(CAMPUS_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage removal errors in restricted webviews
+    }
+
+    const cleanSeed = getSeedCampusState();
+    setState({
+      ...cleanSeed,
+      onboardingCompleted: false,
+      userSession: null,
+      blockedUserIds: [],
+      vouchedEmails: [],
+    });
+    haptics.trigger('warning');
+    return { success: true };
+  }, [haptics]);
 
   const scheduleDeparture = useCallback(
     (time: string): { success: boolean; error?: string } => {
@@ -927,6 +1628,8 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
     activeDestinationId: state.activeDestinationId,
     routeMode: state.routeMode,
     scheduledDeparture: state.scheduledDeparture,
+    blockedUserIds: state.blockedUserIds ?? [],
+    vouchedEmails: state.vouchedEmails ?? [],
 
     brightestRoute,
     fastestRoute,
@@ -950,6 +1653,11 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
     setHapticsEnabled,
     resetSessionOnly,
     resetAllDemoData,
+    vouchWomanByEmail,
+    reportSafetyAbuse,
+    blockUser,
+    removeMemberFromGroup,
+    deleteMyAccount,
   };
 
   return React.createElement(

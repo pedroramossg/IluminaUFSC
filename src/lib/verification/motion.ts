@@ -89,8 +89,8 @@ export function computePillWaveIntensity(pillIndex: number, waveElapsedMs: numbe
   const durationMs = 760;
   const progress = clamp01(waveElapsedMs / durationMs);
   if (progress <= 0 || progress >= 1) return 0;
-  const waveCenter = -1.1 + progress * 5.4;
-  return gaussian(pillIndex, waveCenter, 1.3);
+  const waveCenter = -1.2 + progress * 7.6;
+  return gaussian(pillIndex, waveCenter, 1.4);
 }
 
 /**

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronLeft } from 'lucide-react';
+import { Ban, CheckCircle2, ChevronLeft, Flag, ShieldAlert, UserMinus } from 'lucide-react';
 import type { ChatMessage, CompanionMatch } from '../../types/campus';
 import { ChatMessageSchema } from '../../security/schemas';
 import { UFSC_LANDMARKS } from '../../data/ufscTrindade';
@@ -24,7 +24,7 @@ export interface CompanionChatViewProps {
   onBack: () => void;
   onSendMessage?: (companionId: string, text: string) => { success: boolean; error?: string };
   onSend?: (text: string) => { success: boolean; error?: string };
-  onToggleJoin?: (companionId: string) => void;
+  onToggleJoin?: (companionId: string) => { success: boolean; error?: string } | void;
   onNotify?: (message: string) => void;
 }
 
@@ -45,7 +45,7 @@ function getVariantForId(id: string): TrioVariant {
 /**
  * In-sheet chat view powered by UIArc ChatThread for coordinating safe walking
  * routes with UFSC colleagues or multi-member walking groups.
- * Enforces fail-fast Zod XSS/length validation and pure React plain-text rendering.
+ * Enforces fail-fast Zod XSS/length validation, group safety moderation, and block filtering.
  */
 export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
   companion,
@@ -62,10 +62,16 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
   // Sync with both global app darkMode and map isNightMap (RouteSheet passes isNightMap even when false).
   const isDark = dark ?? Boolean(isNightMap || store.darkMode || store.isNightMap);
   const messages = messagesProp ?? store.chatMessages[companion.id] ?? [];
-  const currentUserId = store.userSession ? 'user-current' : 'demo-user';
+  const currentUserId =
+    store.userSession?.userId ?? (store.userSession ? 'user-current' : 'demo-user');
   const currentUserName = store.userSession?.name ?? 'Você';
+  const blockedSet = useMemo(() => new Set(store.blockedUserIds), [store.blockedUserIds]);
 
   const [error, setError] = useState<string | null>(null);
+  const [showSafetyPanel, setShowSafetyPanel] = useState(false);
+  const [selectedTargetId, setSelectedTargetId] = useState<string>('');
+  const [safetyNotice, setSafetyNotice] = useState<string | null>(null);
+  const [isModActionBusy, setIsModActionBusy] = useState(false);
 
   const originLabel =
     UFSC_LANDMARKS.find((n) => n.id === companion.originId)?.shortName ?? companion.originId;
@@ -78,6 +84,12 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
     () => (companion.isGroup && companion.members ? companion.members : []),
     [companion.isGroup, companion.members]
   );
+
+  const isCreator =
+    Boolean(companion.isGroup) &&
+    (!companion.creatorId ||
+      companion.creatorId === currentUserId ||
+      companion.creatorId === 'user-current');
 
   const headerSubtitle = useMemo(() => {
     const routeSummary = `${originLabel} → ${destLabel} • ${companion.departureTime}`;
@@ -120,7 +132,13 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
 
     for (const msg of messages) {
       if (msg.isSystem) continue;
-      if (msg.senderId === 'user-current' || msg.senderId === 'demo-user') continue;
+      if (
+        msg.senderId === currentUserId ||
+        msg.senderId === 'user-current' ||
+        msg.senderId === 'demo-user'
+      ) {
+        continue;
+      }
       if (!map.has(msg.senderId)) {
         map.set(msg.senderId, {
           id: msg.senderId,
@@ -133,13 +151,41 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
     return Array.from(map.values());
   }, [companion.id, companion.name, currentUserId, currentUserName, groupMembers, messages]);
 
-  const systemNotices = useMemo(() => messages.filter((msg) => msg.isSystem), [messages]);
+  const otherParticipants = useMemo(
+    () =>
+      participants.filter(
+        (p) =>
+          p.id !== currentUserId &&
+          p.id !== 'user-current' &&
+          p.id !== 'demo-user' &&
+          !blockedSet.has(p.id)
+      ),
+    [blockedSet, currentUserId, participants]
+  );
+
+  const activeTargetId =
+    otherParticipants.find((p) => p.id === selectedTargetId)?.id ??
+    otherParticipants[0]?.id ??
+    '';
+
+  const visibleMessages = useMemo(
+    () => messages.filter((msg) => msg.isSystem || !blockedSet.has(msg.senderId)),
+    [blockedSet, messages]
+  );
+
+  const systemNotices = useMemo(
+    () => visibleMessages.filter((msg) => msg.isSystem),
+    [visibleMessages]
+  );
 
   const arcMessages = useMemo<ArcChatMessage[]>(() => {
-    return messages
+    return visibleMessages
       .filter((msg) => !msg.isSystem)
       .map((msg) => {
-        const isMine = msg.senderId === 'user-current' || msg.senderId === 'demo-user';
+        const isMine =
+          msg.senderId === currentUserId ||
+          msg.senderId === 'user-current' ||
+          msg.senderId === 'demo-user';
         const reactions: ArcChatReaction[] = msg.reactions
           ? Object.entries(msg.reactions)
               .filter(([, users]) => users.length > 0)
@@ -162,7 +208,7 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
           status: isMine ? 'sent' : undefined,
         };
       });
-  }, [currentUserId, messages]);
+  }, [currentUserId, visibleMessages]);
 
   const submitText = (textToSend: string) => {
     setError(null);
@@ -190,10 +236,76 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
   };
 
   const handleToggleJoin = () => {
-    if (onToggleJoin) {
-      onToggleJoin(companion.id);
-    } else {
-      store.toggleJoinCompanion(companion.id);
+    setError(null);
+    const res = onToggleJoin
+      ? onToggleJoin(companion.id)
+      : store.toggleJoinCompanion(companion.id);
+    if (res && typeof res === 'object' && 'success' in res && !res.success) {
+      setError(res.error ?? 'Não foi possível atualizar sua participação no grupo.');
+    }
+  };
+
+  const handleReportAbuse = async () => {
+    if (isModActionBusy) return;
+    setIsModActionBusy(true);
+    setError(null);
+    try {
+      const targetUserId = activeTargetId || undefined;
+      const isUuidGroup = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(companion.id);
+      const isUuidUser = Boolean(targetUserId && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(targetUserId));
+      const res = await store.reportSafetyAbuse({
+        ...(isUuidUser ? { targetUserId } : {}),
+        ...(companion.isGroup && isUuidGroup ? { targetGroupId: companion.id } : {}),
+        reason: companion.womenOnly ? 'women_space_intrusion' : 'harassment',
+        details: `Denúncia registrada no chat de ${displayName}.`,
+      });
+      if (!res.success) {
+        setError(res.error ?? 'Não foi possível enviar a denúncia.');
+        return;
+      }
+      const msg = res.revoked
+        ? 'Denúncia registrada. Acesso suspeito revogado preventivamente.'
+        : 'Denúncia de segurança registrada para revisão.';
+      setSafetyNotice(msg);
+      onNotify?.(msg);
+    } finally {
+      setIsModActionBusy(false);
+    }
+  };
+
+  const handleBlockParticipant = async () => {
+    if (isModActionBusy || !activeTargetId) return;
+    setIsModActionBusy(true);
+    setError(null);
+    try {
+      const res = await store.blockUser(activeTargetId);
+      if (!res.success) {
+        setError(res.error ?? 'Não foi possível bloquear participante.');
+        return;
+      }
+      const msg = 'Participante bloqueado. Mensagens ocultadas nesta conta.';
+      setSafetyNotice(msg);
+      onNotify?.(msg);
+    } finally {
+      setIsModActionBusy(false);
+    }
+  };
+
+  const handleRemoveParticipant = async () => {
+    if (isModActionBusy || !activeTargetId) return;
+    setIsModActionBusy(true);
+    setError(null);
+    try {
+      const res = await store.removeMemberFromGroup(companion.id, activeTargetId);
+      if (!res.success) {
+        setError(res.error ?? 'Não foi possível remover participante.');
+        return;
+      }
+      const msg = 'Participante removido do grupo.';
+      setSafetyNotice(msg);
+      onNotify?.(msg);
+    } finally {
+      setIsModActionBusy(false);
     }
   };
 
@@ -206,7 +318,7 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
 
   return (
     <div className="flex flex-col gap-2.5 pt-1 pb-2" data-testid="companion-chat-view">
-      {/* WhatsApp-Inspired Single Header: Borderless Back Link, Avatar, Title/Subtitle & Join Pill */}
+      {/* WhatsApp-Inspired Single Header: Borderless Back Link, Avatar, Title/Subtitle, Safety & Join Pill */}
       <header className={`flex items-center justify-between gap-2 pb-2.5 border-b ${headerBorderClass}`}>
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -235,24 +347,130 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleToggleJoin}
-          aria-pressed={Boolean(companion.isUserJoined)}
-          className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-[0.96] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#008069] ${
-            companion.isUserJoined
-              ? isDark
-                ? 'bg-[#00A884] text-[#0B141A]'
-                : 'bg-[#008069] text-white'
-              : isDark
-                ? 'bg-[#202C33] text-[#E9EDEF] hover:bg-[#2A3942]'
-                : 'bg-[#0F172A]/[0.06] text-[#111B21] hover:bg-[#0F172A]/[0.10]'
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setShowSafetyPanel((prev) => !prev);
+              setSafetyNotice(null);
+            }}
+            aria-expanded={showSafetyPanel}
+            aria-label="Opções de segurança do chat"
+            className={`min-w-[44px] min-h-[44px] rounded-full inline-flex items-center justify-center transition-colors active:scale-[0.96] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EF4444] ${
+              showSafetyPanel
+                ? 'bg-[#EF4444]/18 text-[#EF4444]'
+                : isDark
+                  ? 'bg-[#202C33] text-[#F87171] hover:bg-[#2A3942]'
+                  : 'bg-[#FEF2F2] text-[#D70015] hover:bg-[#FEE2E2]'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleJoin}
+            aria-pressed={Boolean(companion.isUserJoined)}
+            className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-[0.96] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#008069] ${
+              companion.isUserJoined
+                ? isDark
+                  ? 'bg-[#00A884] text-[#0B141A]'
+                  : 'bg-[#008069] text-white'
+                : isDark
+                  ? 'bg-[#202C33] text-[#E9EDEF] hover:bg-[#2A3942]'
+                  : 'bg-[#0F172A]/[0.06] text-[#111B21] hover:bg-[#0F172A]/[0.10]'
+            }`}
+          >
+            {companion.isUserJoined && <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
+            <span>{companion.isUserJoined ? 'No grupo' : 'Entrar'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Inline Moderation & Safety Bar (Single-Sheet Rule — Zero Nested Modal) */}
+      {showSafetyPanel && (
+        <div
+          aria-label="Ferramentas de segurança e moderação"
+          className={`rounded-2xl p-3 border space-y-2.5 ${
+            isDark
+              ? 'bg-[#182229] border-white/12 text-[#E9EDEF]'
+              : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#0F172A]'
           }`}
         >
-          {companion.isUserJoined && <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
-          <span>{companion.isUserJoined ? 'No grupo' : 'Entrar'}</span>
-        </button>
-      </header>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-semibold">Segurança na conversa</span>
+            {otherParticipants.length > 1 && (
+              <select
+                aria-label="Selecionar participante para ação"
+                value={activeTargetId}
+                onChange={(e) => setSelectedTargetId(e.target.value)}
+                className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-medium ${
+                  isDark
+                    ? 'bg-[#0B141A] border-white/15 text-[#E9EDEF]'
+                    : 'bg-white border-[#CBD5E1] text-[#0F172A]'
+                }`}
+              >
+                {otherParticipants.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isModActionBusy}
+              onClick={() => void handleReportAbuse()}
+              className="min-h-[44px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-[#D70015]/12 text-[#D70015] border border-[#D70015]/25 hover:bg-[#D70015]/18 active:scale-[0.97] cursor-pointer disabled:opacity-50"
+            >
+              <Flag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Reportar abuso / invasão</span>
+            </button>
+
+            {activeTargetId && (
+              <button
+                type="button"
+                disabled={isModActionBusy}
+                onClick={() => void handleBlockParticipant()}
+                className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border active:scale-[0.97] cursor-pointer disabled:opacity-50 ${
+                  isDark
+                    ? 'bg-[#202C33] border-white/15 text-[#E9EDEF] hover:bg-[#2A3942]'
+                    : 'bg-white border-[#CBD5E1] text-[#0F172A] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Bloquear participante</span>
+              </button>
+            )}
+
+            {isCreator && activeTargetId && (
+              <button
+                type="button"
+                disabled={isModActionBusy}
+                onClick={() => void handleRemoveParticipant()}
+                className="min-h-[44px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-[#EF4444] text-white hover:bg-[#DC2626] active:scale-[0.97] cursor-pointer disabled:opacity-50"
+              >
+                <UserMinus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Remover do grupo</span>
+              </button>
+            )}
+          </div>
+
+          {safetyNotice && (
+            <p
+              role="status"
+              className={`text-xs font-medium ${
+                isDark ? 'text-[#6EE7B7]' : 'text-[#065F46]'
+              }`}
+            >
+              {safetyNotice}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* WhatsApp-Style ChatThread Surface */}
       <div className={`flex flex-col rounded-2xl border overflow-hidden min-h-[260px] max-h-[48vh] ${chatSurfaceClass}`}>
@@ -315,7 +533,11 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
         <button
           type="button"
           onClick={() => {
-            store.sendArrivalCheckIn(companion.id);
+            const res = store.sendArrivalCheckIn(companion.id);
+            if (!res.success) {
+              setError(res.error ?? 'Não foi possível enviar o check-in.');
+              return;
+            }
             onNotify?.('Check-in de chegada enviado para o grupo!');
           }}
           className={`shrink-0 min-h-[44px] px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-[transform,colors] duration-150 active:scale-[0.96] cursor-pointer ${

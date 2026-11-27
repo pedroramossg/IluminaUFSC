@@ -1,12 +1,15 @@
-import React, { useEffect, useId, useMemo, useRef } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
+  ShieldCheck,
 } from 'lucide-react';
 import { usePrefersReducedMotion } from '../../../hooks/usePrefersReducedMotion';
-import { isValidCpf, maskCpf } from '../../../security/schemas';
+import { isValidUfscEmail } from '../../../security/schemas';
+import { IS_DEMO_ALLOWED } from '../../../utils/envFlags';
 import ufscLogo from '../../../assets/ufsc-logo.webp';
 import {
   CREW,
@@ -36,8 +39,8 @@ export interface InteractiveCrewSignUpProps {
   onUfscEmailChange: (value: string) => void;
   affiliation: string;
   onAffiliationChange: (value: string) => void;
-  cpf: string;
-  onCpfChange: (value: string) => void;
+  lgpdAccepted: boolean;
+  onLgpdAcceptedChange: (val: boolean) => void;
   error: string | null;
   errorShakeKey: number;
   isVerifying: boolean;
@@ -49,11 +52,11 @@ export interface InteractiveCrewSignUpProps {
   onBack: () => void;
 }
 
-type FieldName = 'name' | 'ufscEmail' | 'affiliation' | 'cpf';
+type FieldName = 'name' | 'ufscEmail' | 'affiliation';
 
 const VERIFICATION_STEPS = [
-  { threshold: 1, label: 'Identidade Gov.br validada', activeColor: 'text-[#2563EB]', strong: false },
-  { threshold: 2, label: 'Vínculo UFSC confirmado', activeColor: 'text-[#2563EB]', strong: false },
+  { threshold: 1, label: 'Identidade e vínculo UFSC validados', activeColor: 'text-[#2563EB]', strong: false },
+  { threshold: 2, label: 'Consentimento LGPD registrado', activeColor: 'text-[#2563EB]', strong: false },
   { threshold: 3, label: 'Enviando código @ufsc.br (+100 XP)', activeColor: 'text-[#10B981]', strong: true },
 ] as const;
 
@@ -61,31 +64,25 @@ const VERIFICATION_STEPS = [
 const STAGE_CREW_ORDER: readonly CrewMember[] = [CREW[0]!, CREW[2]!, CREW[1]!];
 
 const FIELD_GAZE_Y: Record<FieldName, number> = {
-  name: -0.22,
-  ufscEmail: 0.05,
-  affiliation: 0.32,
-  cpf: 0.65,
+  name: -0.20,
+  ufscEmail: 0.14,
+  affiliation: 0.45,
 };
 
-/**
- * Formats user-typed CPF digits into 000.000.000-00 while keeping raw CPF ephemeral (never persisted).
- */
-function formatCpfInput(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 11);
-  if (digits.length <= 3) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
-  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
-  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+function isLgpdConsentError(error: string | null): boolean {
+  if (!error) return false;
+  const lower = error.toLowerCase();
+  return lower.includes('lgpd') || lower.includes('termos') || lower.includes('privacidade');
 }
 
 function resolveErrorField(error: string | null): FieldName | null {
   if (!error) return null;
+  if (isLgpdConsentError(error)) return null;
   const lower = error.toLowerCase();
-  if (lower.includes('cpf')) return 'cpf';
   if (lower.includes('e-mail') || lower.includes('email') || lower.includes('ufsc.br')) return 'ufscEmail';
   if (lower.includes('vínculo') || lower.includes('vinculo')) return 'affiliation';
   if (lower.includes('nome')) return 'name';
-  return 'cpf';
+  return 'ufscEmail';
 }
 
 function getInputClassName(
@@ -176,8 +173,8 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
   onUfscEmailChange,
   affiliation,
   onAffiliationChange,
-  cpf,
-  onCpfChange,
+  lgpdAccepted,
+  onLgpdAcceptedChange,
   error,
   errorShakeKey,
   isVerifying,
@@ -189,19 +186,21 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const prefersReducedMotion = usePrefersReducedMotion();
+  const [showLgpdSummary, setShowLgpdSummary] = useState(false);
 
-  const isCpfValid = useMemo(() => isValidCpf(cpf), [cpf]);
-  const maskedPreview = useMemo(() => (isCpfValid ? maskCpf(cpf) : null), [cpf, isCpfValid]);
+  const isEmailValid = useMemo(() => isValidUfscEmail(ufscEmail), [ufscEmail]);
+  const isFormReady = isEmailValid && lgpdAccepted;
   const isSuccess = isVerifying && checklistStep >= 3;
   const errorField = useMemo(() => resolveErrorField(error), [error]);
+  const isLgpdError = useMemo(() => isLgpdConsentError(error), [error]);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const fieldWrapRefs = useRef<Record<FieldName, HTMLDivElement | null>>({
     name: null,
     ufscEmail: null,
     affiliation: null,
-    cpf: null,
   });
+  const lgpdWrapRef = useRef<HTMLDivElement | null>(null);
 
   const memberRefs = useRef<Record<CrewId, MemberRefs>>({
     blue: { root: null, face: null, eyeGroups: [], happyEyes: [], brows: [], mouthClosed: null, mouthOpen: null, blush: null, heart: null },
@@ -220,23 +219,25 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
     pointerY: 0,
     hasError: false,
     errorField: null as FieldName | null,
+    isLgpdError: false,
     errorShakeKey: 0,
-    isCpfValid: false,
+    isFormReady: false,
     isVerifying: false,
     isSuccess: false,
   });
 
   targetRef.current.hasError = Boolean(error);
   targetRef.current.errorField = errorField;
+  targetRef.current.isLgpdError = isLgpdError;
   targetRef.current.errorShakeKey = errorShakeKey;
-  targetRef.current.isCpfValid = isCpfValid;
+  targetRef.current.isFormReady = isFormReady;
   targetRef.current.isVerifying = isVerifying;
   targetRef.current.isSuccess = isSuccess;
 
   const updateCaretFromInput = (field: FieldName, input: HTMLInputElement) => {
     targetRef.current.focusedField = field;
     const pos = input.selectionStart ?? input.value.length;
-    const maxChars = field === 'cpf' ? 14 : 26;
+    const maxChars = field === 'ufscEmail' ? 30 : 26;
     targetRef.current.caretRatio = clamp(pos / maxChars, 0.06, 0.96);
   };
 
@@ -260,7 +261,7 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
 
     const worry = error ? 0.85 : 0;
     const joy = isSuccess ? 1 : 0;
-    const relief = !error && isCpfValid ? 0.7 : 0;
+    const relief = !error && isFormReady ? 0.7 : 0;
 
     CREW.forEach((m) => {
       const dom = memberRefs.current[m.id];
@@ -299,11 +300,11 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
         dom.blush.setAttribute('opacity', joy > 0.5 ? '0.9' : relief > 0.2 ? '0.45' : '0');
       }
       if (dom.heart) {
-        dom.heart.setAttribute('opacity', joy > 0.5 ? '0.95' : '0');
+        dom.heart.setAttribute('opacity', joy > 0.5 ? '0.95' : relief > 0.2 ? '0.65' : '0');
         dom.heart.setAttribute('transform', heartAt(m.heartOffset.ox, m.heartOffset.oy, 0.9, 0));
       }
     });
-  }, [prefersReducedMotion, error, isCpfValid, isSuccess]);
+  }, [prefersReducedMotion, error, isFormReady, isSuccess]);
 
   // Imperative 60fps Oglet physics rAF engine — ZERO React setState calls inside the loop
   useEffect(() => {
@@ -320,11 +321,12 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
     let lookX = 0;
     let lookY = 0;
     let lastErrorKey = targetRef.current.errorShakeKey;
-    let lastCpfValid = targetRef.current.isCpfValid;
+    let lastFormReady = targetRef.current.isFormReady;
     let lastSuccess = targetRef.current.isSuccess;
 
     let fieldShakeElapsed = -1;
     let shakingField: FieldName | null = null;
+    let shakingLgpd = false;
     let reliefPulse = 0;
     let successElapsed = -1;
 
@@ -344,7 +346,8 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
         lastErrorKey = t.errorShakeKey;
         if (t.hasError) {
           fieldShakeElapsed = 0;
-          shakingField = t.errorField ?? 'cpf';
+          shakingField = t.errorField;
+          shakingLgpd = t.errorField === null && t.isLgpdError;
           CREW.forEach((m) => {
             const p = physics[m.id];
             p.shake.v += m.shakeSign * 260;
@@ -353,7 +356,7 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
         }
       }
 
-      if (t.isCpfValid && !lastCpfValid) {
+      if (t.isFormReady && !lastFormReady) {
         reliefPulse = 1.0;
         CREW.forEach((m, idx) => {
           const p = physics[m.id];
@@ -362,7 +365,7 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
           p.squash.v += 9.5;
         });
       }
-      lastCpfValid = t.isCpfValid;
+      lastFormReady = t.isFormReady;
 
       if (t.isSuccess && !lastSuccess) {
         successElapsed = 0;
@@ -375,11 +378,15 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
       lastSuccess = t.isSuccess;
 
       // 2. Invalid field damped sinusoidal shake: 8px * sin(5πu) * (1 - u)
-      if (fieldShakeElapsed >= 0 && shakingField) {
+      if (fieldShakeElapsed >= 0 && (shakingField || shakingLgpd)) {
         const dur = 0.42;
         fieldShakeElapsed += dt;
         const u = clamp(fieldShakeElapsed / dur, 0, 1);
-        const wrap = fieldWrapRefs.current[shakingField];
+        const wrap = shakingLgpd
+          ? lgpdWrapRef.current
+          : shakingField
+            ? fieldWrapRefs.current[shakingField]
+            : null;
         if (wrap) {
           if (u >= 1) {
             wrap.style.transform = '';
@@ -420,7 +427,7 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
 
       const worryTarget = t.hasError && !t.isSuccess ? 1 : 0;
       const joyTarget = t.isSuccess ? 1 : 0;
-      const reliefTarget = !t.hasError && t.isCpfValid ? Math.max(0.55, reliefPulse) : 0;
+      const reliefTarget = !t.hasError && t.isFormReady ? Math.max(0.55, reliefPulse) : 0;
 
       // 4. Update each of the 3 WelcomeBack Trio members
       CREW.forEach((m) => {
@@ -531,14 +538,17 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
         }
 
         if (dom.heart) {
-          const hOp = clamp((joy - 0.35) * 1.8, 0, 0.96);
+          const hOp = Math.max(
+            clamp((joy - 0.35) * 1.8, 0, 0.96),
+            relief > 0.3 ? clamp((relief - 0.3) * 0.95, 0, 0.68) : 0
+          );
           const floatY = -((elapsed * 16 + m.hopDelay * 30) % 18);
           const swayX = Math.sin(elapsed * 4.2 + m.bobPhase) * 4.5;
           const rot = Math.sin(elapsed * 3.5 + m.bobPhase) * 12;
           dom.heart.setAttribute('opacity', hOp.toFixed(3));
           dom.heart.setAttribute(
             'transform',
-            heartAt(m.heartOffset.ox + swayX, m.heartOffset.oy + floatY, 0.75 + joy * 0.25, rot)
+            heartAt(m.heartOffset.ox + swayX, m.heartOffset.oy + floatY, 0.75 + Math.max(joy, relief * 0.6) * 0.25, rot)
           );
         }
       });
@@ -829,7 +839,7 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
           {/* Header & Dynamic Crew Subtitle */}
           <div className="text-center mb-4">
             <h2 className="text-[22px] sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--label-primary)] leading-tight">
-              Validação única Gov.br
+              Verificação institucional UFSC
             </h2>
             <p
               className={`text-xs sm:text-[13px] mt-1 transition-colors ${
@@ -842,11 +852,11 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
             >
               {error
                 ? 'Ops! Confira os campos destacados'
-                : 'Identificação institucional segura para caminhar com colegas verificados'}
+                : 'Identificação segura via e-mail @ufsc.br — sem coleta de CPF'}
             </p>
           </div>
 
-          {/* Gov.br Form */}
+          {/* Institutional UFSC Form */}
           <form onSubmit={onSubmit} className="space-y-3" noValidate>
             {/* Nome completo */}
             <div
@@ -854,28 +864,30 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
                 fieldWrapRefs.current.name = el;
               }}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 mb-1">
                 <label
-                  htmlFor="govbr-name"
+                  htmlFor="ufsc-name"
                   className="block text-[11px] font-semibold text-[var(--label-secondary)] uppercase tracking-wider"
                 >
                   Nome completo
                 </label>
-                <button
-                  type="button"
-                  onClick={onAutofillDemo}
-                  disabled={isVerifying}
-                  className={`min-h-[44px] inline-flex items-center px-2 text-xs font-semibold hover:underline cursor-pointer rounded-full disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                    darkMode
-                      ? 'text-[#5EC2F3] focus-visible:outline-[#5EC2F3]'
-                      : 'text-[#2563EB] focus-visible:outline-[#2563EB]'
-                  }`}
-                >
-                  Preencher demo Gov.br
-                </button>
+                {IS_DEMO_ALLOWED && (
+                  <button
+                    type="button"
+                    onClick={onAutofillDemo}
+                    disabled={isVerifying}
+                    className={`min-h-[44px] inline-flex items-center px-2 text-xs font-semibold hover:underline active:scale-[0.97] cursor-pointer rounded-full disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                      darkMode
+                        ? 'text-[#5EC2F3] focus-visible:outline-[#5EC2F3]'
+                        : 'text-[#2563EB] focus-visible:outline-[#2563EB]'
+                    }`}
+                  >
+                    Preencher demo UFSC
+                  </button>
+                )}
               </div>
               <input
-                id="govbr-name"
+                id="ufsc-name"
                 type="text"
                 aria-label="Nome completo"
                 autoComplete="name"
@@ -903,34 +915,56 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
                 fieldWrapRefs.current.ufscEmail = el;
               }}
             >
-              <label
-                htmlFor="govbr-ufsc-email"
-                className="block text-[11px] font-semibold text-[var(--label-secondary)] uppercase tracking-wider mb-1"
-              >
-                E-mail institucional UFSC
-              </label>
-              <input
-                id="govbr-ufsc-email"
-                type="email"
-                inputMode="email"
-                aria-label="E-mail institucional UFSC"
-                autoComplete="email"
-                value={ufscEmail}
-                onFocus={(e) => updateCaretFromInput('ufscEmail', e.currentTarget)}
-                onBlur={() => {
-                  if (targetRef.current.focusedField === 'ufscEmail') {
-                    targetRef.current.focusedField = null;
-                  }
-                }}
-                onSelect={(e) => updateCaretFromInput('ufscEmail', e.currentTarget)}
-                onChange={(e) => {
-                  updateCaretFromInput('ufscEmail', e.currentTarget);
-                  onUfscEmailChange(e.target.value);
-                }}
-                placeholder="ex: nome@grad.ufsc.br"
-                disabled={isVerifying}
-                className={getInputClassName(Boolean(error && errorField === 'ufscEmail'), false, darkMode)}
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="ufsc-email"
+                  className="block text-[11px] font-semibold text-[var(--label-secondary)] uppercase tracking-wider"
+                >
+                  E-mail institucional UFSC
+                </label>
+                {isEmailValid && (
+                  <span className={`text-[11px] font-medium ${darkMode ? 'text-[#34D399]' : 'text-[#059669]'}`}>
+                    Domínio @ufsc.br válido
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  id="ufsc-email"
+                  type="email"
+                  inputMode="email"
+                  aria-label="E-mail institucional UFSC"
+                  autoComplete="email"
+                  value={ufscEmail}
+                  onFocus={(e) => updateCaretFromInput('ufscEmail', e.currentTarget)}
+                  onBlur={() => {
+                    if (targetRef.current.focusedField === 'ufscEmail') {
+                      targetRef.current.focusedField = null;
+                    }
+                  }}
+                  onSelect={(e) => updateCaretFromInput('ufscEmail', e.currentTarget)}
+                  onChange={(e) => {
+                    updateCaretFromInput('ufscEmail', e.currentTarget);
+                    onUfscEmailChange(e.target.value);
+                  }}
+                  placeholder="ex: nome@grad.ufsc.br"
+                  disabled={isVerifying}
+                  className={getInputClassName(
+                    Boolean(error && errorField === 'ufscEmail'),
+                    isEmailValid,
+                    darkMode,
+                    'pl-3.5 pr-11'
+                  )}
+                />
+                {isEmailValid && (
+                  <span
+                    aria-label="E-mail UFSC válido"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#22C55E] text-white inline-flex items-center justify-center shadow-xs"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Vínculo UFSC */}
@@ -940,13 +974,13 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
               }}
             >
               <label
-                htmlFor="govbr-affiliation"
+                htmlFor="ufsc-affiliation"
                 className="block text-[11px] font-semibold text-[var(--label-secondary)] uppercase tracking-wider mb-1"
               >
                 Vínculo UFSC
               </label>
               <input
-                id="govbr-affiliation"
+                id="ufsc-affiliation"
                 type="text"
                 aria-label="Vínculo UFSC"
                 value={affiliation}
@@ -967,57 +1001,93 @@ export const InteractiveCrewSignUp: React.FC<InteractiveCrewSignUpProps> = ({
               />
             </div>
 
-            {/* CPF with live formatting, green ✓ relief trigger, and masked privacy preview */}
+            {/* Mandatory LGPD Consent + Inline Transparency Summary */}
             <div
-              ref={(el) => {
-                fieldWrapRefs.current.cpf = el;
-              }}
+              ref={lgpdWrapRef}
+              className={`rounded-2xl p-2.5 border transition-colors ${
+                isLgpdError
+                  ? darkMode
+                    ? 'ring-2 ring-[#EF4444]/80 bg-[#2B1215]/70 border-transparent'
+                    : 'ring-2 ring-[#EF4444]/80 bg-red-50/50 border-transparent'
+                  : lgpdAccepted
+                    ? darkMode
+                      ? 'bg-[#0F2418]/60 border-[#22C55E]/40'
+                      : 'bg-[#F0FDF4]/80 border-[#22C55E]/35'
+                    : darkMode
+                      ? 'bg-[#0E1319]/80 border-white/12'
+                      : 'bg-white/90 border-[#E2E8F0]'
+              }`}
             >
-              <div className="flex items-center justify-between mb-1">
-                <label
-                  htmlFor="govbr-cpf"
-                  className="block text-[11px] font-semibold text-[var(--label-secondary)] uppercase tracking-wider"
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={lgpdAccepted}
+                aria-describedby={showLgpdSummary ? `${uid}-lgpd-summary` : undefined}
+                disabled={isVerifying}
+                onClick={() => onLgpdAcceptedChange(!lgpdAccepted)}
+                className="w-full min-h-[44px] flex items-start gap-2.5 px-1.5 py-1.5 rounded-xl text-left active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                    lgpdAccepted
+                      ? 'bg-[#22C55E] border-[#22C55E] text-white shadow-xs'
+                      : darkMode
+                        ? 'bg-[#0E1319] border-white/25'
+                        : 'bg-white border-[#CBD5E1]'
+                  }`}
                 >
-                  CPF
-                </label>
-                {maskedPreview && (
-                  <span className={`text-[11px] font-medium ${darkMode ? 'text-[#34D399]' : 'text-[#059669]'}`}>
-                    Salvo como {maskedPreview}
-                  </span>
-                )}
+                  {lgpdAccepted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                </span>
+                <span className="text-xs leading-snug text-[var(--label-primary)] font-medium">
+                  Li e aceito os Termos de Uso e Política de Privacidade (LGPD)
+                </span>
+              </button>
+
+              <div className="pl-8">
+                <button
+                  type="button"
+                  aria-expanded={showLgpdSummary}
+                  aria-controls={`${uid}-lgpd-summary`}
+                  onClick={() => setShowLgpdSummary((prev) => !prev)}
+                  className={`min-h-[44px] inline-flex items-center gap-1 px-2 -ml-2 rounded-full text-xs font-semibold hover:underline active:scale-[0.97] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    darkMode
+                      ? 'text-[#5EC2F3] focus-visible:outline-[#5EC2F3]'
+                      : 'text-[#2563EB] focus-visible:outline-[#2563EB]'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Ver resumo LGPD</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${showLgpdSummary ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
               </div>
-              <div className="relative">
-                <input
-                  id="govbr-cpf"
-                  type="text"
-                  inputMode="numeric"
-                  aria-label="CPF"
-                  value={cpf}
-                  onFocus={(e) => updateCaretFromInput('cpf', e.currentTarget)}
-                  onBlur={() => {
-                    if (targetRef.current.focusedField === 'cpf') {
-                      targetRef.current.focusedField = null;
-                    }
-                  }}
-                  onSelect={(e) => updateCaretFromInput('cpf', e.currentTarget)}
-                  onChange={(e) => {
-                    const formatted = formatCpfInput(e.target.value);
-                    updateCaretFromInput('cpf', e.currentTarget);
-                    onCpfChange(formatted);
-                  }}
-                  placeholder="000.000.000-00"
-                  disabled={isVerifying}
-                  className={getInputClassName(Boolean(error && errorField === 'cpf'), isCpfValid, darkMode, 'pl-3.5 pr-11')}
-                />
-                {isCpfValid && (
-                  <span
-                    aria-label="CPF válido"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#22C55E] text-white inline-flex items-center justify-center shadow-xs"
-                  >
-                    <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                  </span>
-                )}
-              </div>
+
+              {showLgpdSummary && (
+                <div
+                  id={`${uid}-lgpd-summary`}
+                  className={`mt-1 mx-1.5 mb-1 p-3 rounded-xl border text-xs leading-relaxed space-y-1.5 ${
+                    darkMode
+                      ? 'bg-[#0A0E14]/90 border-white/10 text-[#C8D3DC]'
+                      : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]'
+                  }`}
+                >
+                  <p>
+                    <strong className="font-semibold text-[var(--label-primary)]">Coleta mínima:</strong>{' '}
+                    guardamos apenas nome, vínculo e e-mail <span className="font-mono">@ufsc.br</span> — nunca pedimos CPF.
+                  </p>
+                  <p>
+                    <strong className="font-semibold text-[var(--label-primary)]">Zero rastreamento passivo:</strong>{' '}
+                    nenhuma localização ou telemetria é enviada em segundo plano sem seu clique explícito.
+                  </p>
+                  <p>
+                    <strong className="font-semibold text-[var(--label-primary)]">Exclusão total (Art. 18):</strong>{' '}
+                    você pode apagar sua conta e todos os seus dados a qualquer momento no Perfil.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Fail-fast inline error alert */}

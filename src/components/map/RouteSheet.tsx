@@ -30,6 +30,7 @@ import { UFSC_LANDMARKS } from '../../data/ufscTrindade';
 import { useCampusStore } from '../../hooks/useCampusStore';
 import {
   canUseWomenOnlyGroups,
+  getWomenSpaceEligibility,
   isMemberEligibleForWomenOnly,
 } from '../../security/genderGuard';
 import type {
@@ -54,7 +55,7 @@ export interface RouteSheetProps {
   chatMessages: Record<string, ChatMessage[]>;
   activeChatCompanionId: string | null;
   onSelectRouteMode: (mode: RouteMode) => void;
-  onToggleJoinCompanion: (companionId: string) => void;
+  onToggleJoinCompanion: (companionId: string) => { success: boolean; error?: string } | void;
   onOpenChat: (companionId: string) => void;
   onCloseChat: () => void;
   onSendChatMessage: (companionId: string, text: string) => { success: boolean; error?: string };
@@ -159,6 +160,10 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
     () => canUseWomenOnlyGroups(userSession),
     [userSession]
   );
+  const womenEligibility = useMemo(
+    () => getWomenSpaceEligibility(userSession),
+    [userSession]
+  );
 
   const individualPeers = useMemo(
     () => companionMatches.filter((c) => !c.isGroup),
@@ -168,6 +173,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
   // Companion filter state (Canvas Bloco 9: Todos | Grupo Feminino)
   const [companionFilter, setCompanionFilter] = useState<'all' | 'womenOnly'>('all');
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   // Inline group creation state (Apple HIG Single-Sheet Rule: no nested modal)
   const [isCreatingGroup, setIsCreatingGroup] = useState(false);
@@ -266,13 +272,11 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
     if (selectedMemberIds.length === 0 && individualPeers[0]) {
       setSelectedMemberIds([individualPeers[0].id]);
     }
-    setIsCreatingGroup((prev) => {
-      const next = !prev;
-      if (next && detent !== 'expanded') {
-        onDetentChange('expanded');
-      }
-      return next;
-    });
+    const next = !isCreatingGroup;
+    setIsCreatingGroup(next);
+    if (next && detent !== 'expanded') {
+      onDetentChange('expanded');
+    }
   };
 
   const toggleMember = (memberId: string) => {
@@ -667,6 +671,33 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
               </button>
             </div>
 
+            {womenEligibility === 'pending' && (
+              <div
+                role="note"
+                className={`rounded-2xl px-3.5 py-2.5 border text-xs leading-relaxed ${
+                  isNightMap
+                    ? 'bg-[#EC4899]/10 border-[#EC4899]/30 text-[#FBCFE8]'
+                    : 'bg-[#FDF2F8] border-[#FBCFE8] text-[#9D174D]'
+                }`}
+              >
+                <span className="font-semibold">Espaço Feminino pendente:</span>{' '}
+                peça a 2 colegas verificadas para confirmar seu e-mail <span className="font-mono">@ufsc.br</span> no Perfil (Círculo de Confiança) para desbloquear os Grupos Femininos.
+              </div>
+            )}
+
+            {joinError && (
+              <p
+                role="alert"
+                className={`text-xs font-medium px-3 py-2 rounded-xl border ${
+                  isNightMap
+                    ? 'bg-[#2B1215]/90 border-[#EF4444]/40 text-[#FF6961]'
+                    : 'bg-red-50 border-red-200 text-[#D70015]'
+                }`}
+              >
+                {joinError}
+              </p>
+            )}
+
             {/* Companion Filter Pills: Todos | Grupo Feminino (visível somente para contas femininas) */}
             {canAccessWomenOnly && (
               <div
@@ -1025,14 +1056,24 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                     : comp.isUserJoined
                       ? 2
                       : 1;
-                  const inviteLines = [
-                    `Ilumina UFSC • ${title}`,
-                    `Trajeto: ${compOrigin} → ${compDest} às ${comp.departureTime}`,
-                    compMeta.meetingPoint ? `Encontro: ${compMeta.meetingPoint}` : null,
-                    compMeta.womenOnly ? 'Grupo feminino verificado' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' • ');
+                  const isGroupFull =
+                    typeof compMeta.maxSeats === 'number' &&
+                    occupiedSeats >= compMeta.maxSeats &&
+                    !comp.isUserJoined;
+                  const appOrigin =
+                    typeof window !== 'undefined' && window.location?.origin
+                      ? window.location.origin
+                      : 'https://ilumina-ufsc.pages.dev';
+                  // Privacidade Grupo Feminino: link opaco sem vazar ponto de encontro, horário nem trajeto em texto aberto
+                  const inviteLines = compMeta.womenOnly
+                    ? `Ilumina UFSC • Convite para Grupo Feminino verificado. Acesse com sua conta UFSC verificada para ver o ponto de encontro e horário: ${appOrigin}/?convite=${encodeURIComponent(comp.inviteToken ?? comp.id)}`
+                    : [
+                        `Ilumina UFSC • ${title}`,
+                        `Trajeto: ${compOrigin} → ${compDest} às ${comp.departureTime}`,
+                        compMeta.meetingPoint ? `Encontro: ${compMeta.meetingPoint}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ');
                   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(inviteLines)}`;
 
                   return (
@@ -1140,9 +1181,17 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                       <div className="mt-3 flex items-center flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => onToggleJoinCompanion(comp.id)}
+                          disabled={isGroupFull}
+                          onClick={() => {
+                            const res = onToggleJoinCompanion(comp.id);
+                            if (res && typeof res === 'object' && 'success' in res && !res.success) {
+                              setJoinError(res.error ?? 'Não foi possível entrar no grupo.');
+                            } else {
+                              setJoinError(null);
+                            }
+                          }}
                           aria-pressed={Boolean(comp.isUserJoined)}
-                          className={`flex-1 min-w-[116px] min-h-[44px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all active:scale-[0.97] cursor-pointer ${
+                          className={`flex-1 min-w-[116px] min-h-[44px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all enabled:active:scale-[0.97] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                             comp.isUserJoined
                               ? 'bg-[#2563EB] text-white border-[#2563EB]'
                               : isNightMap
@@ -1153,7 +1202,9 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                           {comp.isUserJoined && (
                             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                           )}
-                          <span>{comp.isUserJoined ? 'No grupo' : 'Entrar no grupo'}</span>
+                          <span>
+                            {comp.isUserJoined ? 'No grupo' : isGroupFull ? 'Lotado' : 'Entrar no grupo'}
+                          </span>
                         </button>
 
                         <button

@@ -2,22 +2,26 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Camera,
   CheckCircle2,
   Flame,
+  LocateFixed,
   QrCode,
   Search,
   Zap,
 } from 'lucide-react';
 import { useCampusStore } from '../../hooks/useCampusStore';
+import { useCampusGeolocation } from '../../hooks/useCampusGeolocation';
 import { useDebounce } from '../../hooks/useDebounce';
 import { UFSC_LANDMARKS } from '../../data/ufscTrindade';
 import { QrCodeInputSchema } from '../../security/schemas';
-import type { LampPost, LampPostStatus } from '../../types/campus';
+import type { Coordinates, LampPost, LampPostStatus } from '../../types/campus';
 import { PillButton } from '../ui/PillButton';
 import { IosNavHeader } from '../ui/IosNavHeader';
 import { VirtualizedList } from '../ui/VirtualizedList';
 import { DropletMascot } from '../mascot/DropletMascot';
 import { TrioCharacterAvatar, TrioMascotStack } from '../mascot/TrioMascotBadge';
+import { QrCameraScanner } from './QrCameraScanner';
 
 export interface LightsTabProps {
   onOpenMap: () => void;
@@ -61,10 +65,40 @@ function formatPostTime(iso: string): string {
   return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
+type UpdateLampPostStatusOptions = {
+  burnReason?: LampPost['burnReason'];
+  coords?: Coordinates | null;
+};
+
+type LampPostStatusUpdateOutcome = {
+  success: boolean;
+  appliedStatus?: LampPostStatus;
+  quorumPending?: boolean;
+  message?: string;
+  error?: string;
+};
+
+type FlexibleUpdateLampPostStatus = (
+  postId: string,
+  status: LampPostStatus,
+  burnReasonOrOptions?: LampPost['burnReason'] | UpdateLampPostStatusOptions
+) => Promise<LampPostStatusUpdateOutcome | void> | LampPostStatusUpdateOutcome | void;
+
+function isThenable(
+  value: unknown
+): value is PromiseLike<LampPostStatusUpdateOutcome | void> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'then' in value &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
+}
+
 /**
  * QR Lamp Post Reporter & Campus Lighting Directory:
- * Interactive QR scanner simulator + manual Zod-validated QR entry,
- * 1-tap optimistic status updates (Aceso/Oscilando/Queimado) with route recalculation banner,
+ * Real camera QR code scanner (BarcodeDetector + jsQR fallback) + manual Zod-validated QR entry,
+ * 1-tap status updates (Aceso/Oscilando/Queimado) with optional opt-in GPS proximity confirmation,
  * and filterable UFSC lamp post directory with non-color-only badges.
  */
 export const LightsTab: React.FC<LightsTabProps> = ({ onOpenMap, onNotify }) => {
@@ -76,7 +110,10 @@ export const LightsTab: React.FC<LightsTabProps> = ({ onOpenMap, onNotify }) => 
     activeDestinationId,
   } = useCampusStore();
 
+  const geo = useCampusGeolocation();
+
   const [selectedPostId, setSelectedPostId] = useState<string>(posts[0]?.id ?? 'POSTE-BU-01');
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [qrInput, setQrInput] = useState('');
   const [qrError, setQrError] = useState<string | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
@@ -155,20 +192,90 @@ export const LightsTab: React.FC<LightsTabProps> = ({ onOpenMap, onNotify }) => 
     onNotify?.(`Poste ${matched.id} localizado via QR Code.`);
   };
 
+  const handleCameraDetected = (postCode: string) => {
+    setIsCameraOpen(false);
+    setQrError(null);
+
+    const matched = posts.find((p) => p.id === postCode);
+    if (!matched) {
+      setQrError(`Poste ${postCode} não encontrado no cadastro do Campus Trindade.`);
+      return;
+    }
+
+    setSelectedPostId(matched.id);
+    setQrInput('');
+    const msg = `Poste ${matched.id} selecionado via câmera.`;
+    setStatusFeedback(msg);
+    setDidRecalculate(false);
+    onNotify?.(`Poste ${matched.id} localizado pela câmera.`);
+  };
+
   const handleStatusChange = (
     nextStatus: LampPostStatus,
     burnReason?: LampPost['burnReason']
   ) => {
     if (!selectedPost) return;
-    updateLampPostStatus(selectedPost.id, nextStatus, burnReason);
-    const label =
-      nextStatus === 'queimado' && burnReason === 'depredacao_festa'
-        ? 'Queimado (Depredação pós-festa)'
-        : STATUS_META[nextStatus].label;
-    const msg = `${selectedPost.id} atualizado para ${label}. Rotas do campus recalculadas.`;
-    setStatusFeedback(msg);
-    setDidRecalculate(true);
-    onNotify?.(msg);
+
+    const applyOutcome = (outcome?: LampPostStatusUpdateOutcome | void) => {
+      if (outcome && typeof outcome === 'object') {
+        if (!outcome.success) {
+          const errMsg =
+            outcome.error ??
+            outcome.message ??
+            `Não foi possível atualizar o status de ${selectedPost.id}.`;
+          setStatusFeedback(errMsg);
+          setDidRecalculate(false);
+          onNotify?.(errMsg);
+          return;
+        }
+
+        if (outcome.quorumPending) {
+          const pendingMsg =
+            outcome.message ??
+            'Poste em verificação (oscilando) — aguardando 2º relato ou confirmação por GPS próximo.';
+          setStatusFeedback(pendingMsg);
+          setDidRecalculate(true);
+          onNotify?.(pendingMsg);
+          return;
+        }
+
+        if (outcome.message) {
+          setStatusFeedback(outcome.message);
+          setDidRecalculate(true);
+          onNotify?.(outcome.message);
+          return;
+        }
+      }
+
+      const applied =
+        outcome && typeof outcome === 'object' && outcome.appliedStatus
+          ? outcome.appliedStatus
+          : nextStatus;
+      const label =
+        applied === 'queimado' && burnReason === 'depredacao_festa'
+          ? 'Queimado (Depredação pós-festa)'
+          : STATUS_META[applied].label;
+      const msg = `${selectedPost.id} atualizado para ${label}. Rotas do campus recalculadas.`;
+      setStatusFeedback(msg);
+      setDidRecalculate(true);
+      onNotify?.(msg);
+    };
+
+    const flexibleUpdate = updateLampPostStatus as unknown as FlexibleUpdateLampPostStatus;
+    const thirdArg = geo.coords ? { burnReason, coords: geo.coords } : burnReason;
+    const rawResult = flexibleUpdate(selectedPost.id, nextStatus, thirdArg);
+
+    if (isThenable(rawResult)) {
+      void Promise.resolve(rawResult).then(applyOutcome, () => {
+        const fallbackMsg = `Não foi possível concluir a atualização de ${selectedPost.id}.`;
+        setStatusFeedback(fallbackMsg);
+        setDidRecalculate(false);
+        onNotify?.(fallbackMsg);
+      });
+      return;
+    }
+
+    applyOutcome(rawResult);
   };
 
   return (
@@ -232,22 +339,48 @@ export const LightsTab: React.FC<LightsTabProps> = ({ onOpenMap, onNotify }) => 
 
       <div className="relative z-10 max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
 
-        {/* Section 1: Interactive QR Code Scanner Simulator */}
+        {/* Section 1: Real QR Code Reader (Camera + Manual Entry) */}
         <section
           aria-labelledby="lights-scanner-heading"
           className="ios-grouped-section p-5 space-y-5"
         >
-          <div className="flex items-start gap-3.5">
-            <TrioCharacterAvatar variant="blue" size={38} className="mt-0.5" />
-            <div className="min-w-0 flex-1">
-              <h2 id="lights-scanner-heading" className="text-lg font-semibold text-[var(--label-primary)]">
-                Leitor QR do poste
-              </h2>
-              <p className="text-sm text-[var(--label-secondary)] mt-0.5">
-                Selecione uma etiqueta QR do campus ou digite o código do poste para atualizar em 1 toque.
-              </p>
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex items-start gap-3.5 min-w-0 flex-1">
+              <TrioCharacterAvatar variant="blue" size={38} className="mt-0.5" />
+              <div className="min-w-0 flex-1">
+                <h2 id="lights-scanner-heading" className="text-lg font-semibold text-[var(--label-primary)]">
+                  Leitor QR do poste
+                </h2>
+                <p className="text-sm text-[var(--label-secondary)] mt-0.5">
+                  Escaneie com a câmera, selecione uma etiqueta ou digite o código do poste para atualizar em 1 toque.
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setQrError(null);
+                setIsCameraOpen((prev) => !prev);
+              }}
+              aria-expanded={isCameraOpen}
+              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer shrink-0 ${
+                isCameraOpen
+                  ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                  : 'bg-[#2563EB] text-white border-[#2563EB] hover:bg-[#1D4ED8]'
+              }`}
+            >
+              <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Escanear com câmera</span>
+            </button>
           </div>
+
+          {isCameraOpen && (
+            <QrCameraScanner
+              onDetected={handleCameraDetected}
+              onClose={() => setIsCameraOpen(false)}
+            />
+          )}
 
           {/* Stylized QR Viewfinder with Reactive Droplet Mascot */}
           {selectedPost && (
@@ -438,6 +571,62 @@ export const LightsTab: React.FC<LightsTabProps> = ({ onOpenMap, onNotify }) => 
                   <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Depredado (pós-festa)</span>
                 </button>
+              </div>
+
+              {/* Optional Opt-In GPS Proximity Confirmation for Fast Quorum */}
+              <div className="pt-2 border-t border-[var(--separator)]/70 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] font-semibold text-[var(--label-primary)]">
+                      Confirmar com meu GPS
+                    </span>
+                    <span className="block text-[11px] text-[var(--label-secondary)]">
+                      {geo.status === 'active' && geo.coords
+                        ? geo.isWithinCampus
+                          ? `GPS ativo no campus${
+                              geo.nearestNode
+                                ? ` • ${Math.round(geo.nearestNode.distanceMeters)}m de ${geo.nearestNode.node.shortName}`
+                                : ''
+                            }`
+                          : 'GPS ativo fora do raio do Campus Trindade'
+                        : 'Opcional: agiliza validação direta sem esperar 2º relato.'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={geo.requestLocation}
+                    aria-pressed={geo.status === 'active' && Boolean(geo.coords)}
+                    className={`min-h-[44px] px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer shrink-0 ${
+                      geo.status === 'active' && geo.coords
+                        ? 'bg-[#007AFF] text-white border-[#007AFF]'
+                        : 'bg-[var(--bg-fill-secondary)] text-[var(--label-primary)] border-[var(--separator)] hover:border-[#007AFF]'
+                    }`}
+                  >
+                    <LocateFixed
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        geo.status === 'requesting' ? 'motion-safe:animate-spin' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {geo.status === 'requesting'
+                        ? 'Obtendo GPS...'
+                        : geo.status === 'active' && geo.coords
+                          ? 'GPS ativo'
+                          : 'Usar GPS para confirmar local'}
+                    </span>
+                  </button>
+                </div>
+
+                {geo.errorMessage && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded-xl bg-[#EF4444]/12 border border-[#EF4444]/30 text-xs text-[#EF4444] font-medium"
+                  >
+                    {geo.errorMessage}
+                  </div>
+                )}
               </div>
             </div>
           )}

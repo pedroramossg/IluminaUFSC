@@ -448,7 +448,7 @@ export const FocusFlightIntro: React.FC<FocusFlightIntroProps> = ({
                 Olá!
               </button>
               <button type="button" onClick={handleJumpGovBr} className={secondaryCtaClass}>
-                Já tenho conta Gov.br
+                Já tenho conta UFSC
               </button>
             </motion.div>
           )}

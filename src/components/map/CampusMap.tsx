@@ -31,6 +31,11 @@ export interface MapLayerFilters {
 
 export type MapStyle = 'osm' | 'satellite';
 
+export interface CampusMapUserLocation {
+  coords: Coordinates;
+  accuracyMeters?: number | null;
+}
+
 export interface CampusMapProps {
   isNightMap: boolean;
   mapStyle?: MapStyle;
@@ -44,6 +49,8 @@ export interface CampusMapProps {
   companionMatches: CompanionMatch[];
   filters: MapLayerFilters;
   selectedPostId: string | null;
+  userLocation?: CampusMapUserLocation | null;
+  recenterNonce?: number;
   onSelectLandmark: (nodeId: string) => void;
   onSelectPost: (post: LampPost | null) => void;
   onSelectCompanion?: (companionId: string) => void;
@@ -606,6 +613,8 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
   companionMatches,
   filters,
   selectedPostId,
+  userLocation = null,
+  recenterNonce = 0,
   onSelectLandmark,
   onSelectPost,
   onSelectCompanion,
@@ -614,6 +623,8 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
   const leafletMapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const vectorLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const userLocationLayerRef = useRef<L.LayerGroup | null>(null);
+  const lastRecenteredNonceRef = useRef(0);
 
   const [hasMeasuredViewport, setHasMeasuredViewport] = useState(false);
   const [tilesOffline, setTilesOffline] = useState(false);
@@ -685,8 +696,10 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
       });
 
       const layerGroup = L.layerGroup().addTo(mapInstance);
+      const userLayerGroup = L.layerGroup().addTo(mapInstance);
       leafletMapRef.current = mapInstance;
       vectorLayerGroupRef.current = layerGroup;
+      userLocationLayerRef.current = userLayerGroup;
 
       mapInstance.on('move zoom moveend zoomend resize viewreset', scheduleSync);
       applySync();
@@ -715,6 +728,7 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
       leafletMapRef.current = null;
       tileLayerRef.current = null;
       vectorLayerGroupRef.current = null;
+      userLocationLayerRef.current = null;
     };
   }, []);
 
@@ -933,6 +947,47 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
     activeReportNodes,
   ]);
 
+  // Render real-time GPS accuracy halo in Leaflet without redrawing campus vectors
+  useEffect(() => {
+    const group = userLocationLayerRef.current;
+    if (!group) return;
+
+    try {
+      group.clearLayers();
+      if (!userLocation) return;
+
+      const accuracyRadius = Math.min(
+        Math.max(userLocation.accuracyMeters ?? 25, 10),
+        120
+      );
+
+      L.circle(userLocation.coords, {
+        radius: accuracyRadius,
+        color: '#007AFF',
+        weight: 1.5,
+        opacity: 0.45,
+        fillColor: '#007AFF',
+        fillOpacity: 0.14,
+        interactive: false,
+      }).addTo(group);
+    } catch {
+      // ignore Leaflet layer sync error in minimal DOMs
+    }
+  }, [userLocation]);
+
+  // Smoothly fly camera to user's GPS position when explicitly requested via recenterNonce
+  useEffect(() => {
+    if (!recenterNonce || recenterNonce <= 0 || !userLocation) return;
+    if (lastRecenteredNonceRef.current === recenterNonce) return;
+    lastRecenteredNonceRef.current = recenterNonce;
+
+    try {
+      leafletMapRef.current?.flyTo(userLocation.coords, 17, { duration: 0.6 });
+    } catch {
+      // ignore flyTo errors in headless DOM
+    }
+  }, [recenterNonce, userLocation]);
+
   const getMarkerPosition = useCallback(
     (coords: Coordinates, offsetPx: [number, number] = [0, 0]): { left: string; top: string } => {
       const map = leafletMapRef.current;
@@ -1070,6 +1125,26 @@ const CampusMapComponent: React.FC<CampusMapProps> = ({
               />
             );
           })}
+
+        {/* Apple Maps Style Real-Time User Location Blue Dot */}
+        {userLocation && (
+          <div
+            role="img"
+            aria-label="Sua localização atual no campus"
+            data-testid="user-location-marker"
+            style={getMarkerPosition(userLocation.coords)}
+            className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-[25] flex items-center justify-center"
+          >
+            <span
+              aria-hidden="true"
+              className="absolute w-9 h-9 rounded-full bg-[#007AFF]/22 motion-safe:animate-pulse"
+            />
+            <span
+              aria-hidden="true"
+              className="relative w-4 h-4 rounded-full bg-[#007AFF] border-[2.5px] border-white shadow-[0_2px_10px_rgba(0,122,255,0.55)]"
+            />
+          </div>
+        )}
       </div>
 
       {/* Compact Map Legend Pill (above BottomSheet peek height) */}
