@@ -8,3 +8,6 @@ screenshots/
 .superpowers/
 .DS_Store
 
+.vercel
+.env.local
+supabase/.temp/
