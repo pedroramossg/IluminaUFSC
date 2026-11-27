@@ -12,8 +12,7 @@ import {
 } from '../ui/ChatThread';
 import {
   TrioCharacterAvatar,
-  pickTrioVariant,
-  type TrioVariant,
+  getTrioVariantForId,
 } from '../mascot/TrioMascotBadge';
 
 export interface CompanionChatViewProps {
@@ -33,14 +32,6 @@ const QUICK_REPLIES = [
   'Nos vemos na entrada da BU?',
   'Vamos pela alameda iluminada?',
 ];
-
-function getVariantForId(id: string): TrioVariant {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) | 0;
-  }
-  return pickTrioVariant(hash);
-}
 
 /**
  * In-sheet chat view powered by UIArc ChatThread for coordinating safe walking
@@ -103,7 +94,7 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
     return `${womenPrefix}${names} • ${routeSummary}${meetingSuffix}`;
   }, [companion.departureTime, companion.meetingPoint, companion.womenOnly, destLabel, groupMembers, originLabel]);
 
-  const avatarVariant = groupMembers[0]?.mascotVariant ?? getVariantForId(companion.id);
+  const avatarVariant = groupMembers[0]?.mascotVariant ?? getTrioVariantForId(companion.id);
 
   const participants = useMemo<ArcChatParticipant[]>(() => {
     const map = new Map<string, ArcChatParticipant>();
@@ -126,7 +117,7 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
       map.set(companion.id, {
         id: companion.id,
         name: companion.name,
-        mascotVariant: getVariantForId(companion.id),
+        mascotVariant: getTrioVariantForId(companion.id),
       });
     }
 
@@ -143,7 +134,7 @@ export const CompanionChatView: React.FC<CompanionChatViewProps> = ({
         map.set(msg.senderId, {
           id: msg.senderId,
           name: msg.senderName,
-          mascotVariant: getVariantForId(msg.senderId),
+          mascotVariant: getTrioVariantForId(msg.senderId),
         });
       }
     }

@@ -22,21 +22,24 @@ import { DropletMascot } from '../mascot/DropletMascot';
 import {
   TrioCharacterAvatar,
   TrioMascotStack,
-  pickTrioVariant,
-  type TrioVariant,
+  getTrioVariantForId,
 } from '../mascot/TrioMascotBadge';
 import { getRouteMascotMood } from '../../mascot/moods';
-import { UFSC_LANDMARKS } from '../../data/ufscTrindade';
 import { useCampusStore } from '../../hooks/useCampusStore';
+import {
+  LANDMARK_LABEL_BY_ID,
+  buildPeerDisplayName,
+  getCompanionOccupiedSeats,
+} from '../../hooks/campusStore/campusSync';
 import {
   canUseWomenOnlyGroups,
   getWomenSpaceEligibility,
-  isMemberEligibleForWomenOnly,
 } from '../../security/genderGuard';
+import { buildExternalWalkingUrls, buildWhatsAppInvite } from '../../utils/externalMaps';
+import { CreateWalkingGroupForm } from './CreateWalkingGroupForm';
 import type {
   ChatMessage,
   CompanionMatch,
-  Coordinates,
   RouteMode,
   RouteResult,
 } from '../../types/campus';
@@ -60,74 +63,6 @@ export interface RouteSheetProps {
   onCloseChat: () => void;
   onSendChatMessage: (companionId: string, text: string) => { success: boolean; error?: string };
   onNotify?: (message: string) => void;
-}
-
-type CompanionWithMeta = CompanionMatch & {
-  womenOnly?: boolean;
-  meetingPoint?: string;
-  maxSeats?: number;
-};
-
-function getVariantForId(id: string): TrioVariant {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) | 0;
-  }
-  return pickTrioVariant(hash);
-}
-
-function isValidCoordinate(coord: Coordinates): boolean {
-  const [lat, lng] = coord;
-  return (
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lng >= -180 &&
-    lng <= 180
-  );
-}
-
-function formatCoord(coord: Coordinates): string {
-  return `${coord[0].toFixed(6)},${coord[1].toFixed(6)}`;
-}
-
-/**
- * Builds strictly validated numeric Google Maps & Apple Maps walking URLs
- * from activeRoute.coordinates, sampling up to 3 intermediate waypoints.
- */
-function buildExternalWalkingUrls(
-  coordinates: Coordinates[]
-): { googleMapsUrl: string; appleMapsUrl: string } | null {
-  const valid = coordinates.filter(isValidCoordinate);
-  if (valid.length < 2) {
-    return null;
-  }
-
-  const origin = formatCoord(valid[0]);
-  const destination = formatCoord(valid[valid.length - 1]);
-  const intermediate = valid.slice(1, -1);
-
-  let sampled: Coordinates[] = [];
-  if (intermediate.length <= 3) {
-    sampled = intermediate;
-  } else {
-    const indices = [
-      0,
-      Math.floor((intermediate.length - 1) / 2),
-      intermediate.length - 1,
-    ];
-    sampled = indices.map((idx) => intermediate[idx]);
-  }
-
-  const waypoints = sampled.map(formatCoord).join('|');
-  const googleMapsUrl = waypoints
-    ? `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&waypoints=${encodeURIComponent(waypoints)}&travelmode=walking`
-    : `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=walking`;
-
-  const appleMapsUrl = `https://maps.apple.com/?saddr=${origin}&daddr=${destination}&dirflg=w`;
-
-  return { googleMapsUrl, appleMapsUrl };
 }
 
 /**
@@ -177,28 +112,9 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
 
   // Inline group creation state (Apple HIG Single-Sheet Rule: no nested modal)
   const [isCreatingGroup, setIsCreatingGroup] = useState(false);
-  const [groupTitle, setGroupTitle] = useState('');
-  const [groupOriginId, setGroupOriginId] = useState(activeOriginId);
-  const [groupDestId, setGroupDestId] = useState(activeDestinationId);
-  const [groupTime, setGroupTime] = useState('21:30');
-  const [groupMeetingPoint, setGroupMeetingPoint] = useState('');
-  const [groupMaxSeats, setGroupMaxSeats] = useState<number>(4);
-  const [groupWomenOnly, setGroupWomenOnly] = useState(false);
-  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>(() =>
-    individualPeers[0] ? [individualPeers[0].id] : []
-  );
-  const [groupError, setGroupError] = useState<string | null>(null);
 
-  const landmarkShortMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const node of UFSC_LANDMARKS) {
-      map.set(node.id, node.shortName);
-    }
-    return map;
-  }, []);
-
-  const originShort = landmarkShortMap.get(activeOriginId) ?? activeOriginId;
-  const destShort = landmarkShortMap.get(activeDestinationId) ?? activeDestinationId;
+  const originShort = LANDMARK_LABEL_BY_ID.get(activeOriginId) ?? activeOriginId;
+  const destShort = LANDMARK_LABEL_BY_ID.get(activeDestinationId) ?? activeDestinationId;
 
   const activeChatCompanion = useMemo(
     () => companionMatches.find((c) => c.id === activeChatCompanionId) ?? null,
@@ -224,26 +140,20 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
   }, [canAccessWomenOnly, companionMatches, pathSet]);
 
   const womenOnlyCount = useMemo(
-    () => sortedCompanions.filter((c) => Boolean((c as CompanionWithMeta).womenOnly)).length,
+    () => sortedCompanions.filter((c) => Boolean(c.womenOnly)).length,
     [sortedCompanions]
   );
 
   const visibleCompanions = useMemo(() => {
     if (canAccessWomenOnly && companionFilter === 'womenOnly') {
-      return sortedCompanions.filter((c) => Boolean((c as CompanionWithMeta).womenOnly));
+      return sortedCompanions.filter((c) => Boolean(c.womenOnly));
     }
     return sortedCompanions;
   }, [canAccessWomenOnly, companionFilter, sortedCompanions]);
 
-  const selectablePeers = useMemo(
-    () => (groupWomenOnly ? individualPeers.filter(isMemberEligibleForWomenOnly) : individualPeers),
-    [groupWomenOnly, individualPeers]
-  );
-  const filteredOutByEmailCount = individualPeers.length - selectablePeers.length;
-
   const routeBreadcrumb = useMemo(() => {
-    return activeRoute.path.map((id) => landmarkShortMap.get(id) ?? id).join(' → ');
-  }, [activeRoute.path, landmarkShortMap]);
+    return activeRoute.path.map((id) => LANDMARK_LABEL_BY_ID.get(id) ?? id).join(' → ');
+  }, [activeRoute.path]);
 
   const comparisonRoute = routeMode === 'brightest' ? fastestRoute : brightestRoute;
   const isIdenticalComparison = Boolean(
@@ -258,9 +168,6 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
   );
 
   const mutedTextClass = isNightMap ? 'text-[#94A3B8]' : 'text-[#475569]';
-  const inputClass = isNightMap
-    ? 'bg-[#0B1120] text-[#F8FAFC] border-[#1E293B] placeholder:text-[#64748B] focus:border-[#5EC2F3]'
-    : 'bg-[#FFFFFF] text-[#0F172A] border-[#D5E0EE] placeholder:text-[#94A3B8] focus:border-[#2563EB]';
 
   const routeMood = useMemo(
     () => getRouteMascotMood(activeRoute, originShort, destShort),
@@ -273,83 +180,11 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
       : routeMood.state;
 
   const handleOpenCreateGroup = () => {
-    setGroupOriginId(activeOriginId);
-    setGroupDestId(activeDestinationId);
-    setGroupError(null);
-    if (selectedMemberIds.length === 0 && individualPeers[0]) {
-      setSelectedMemberIds([individualPeers[0].id]);
-    }
     const next = !isCreatingGroup;
     setIsCreatingGroup(next);
     if (next && detent !== 'expanded') {
       onDetentChange('expanded');
     }
-  };
-
-  const toggleMember = (memberId: string) => {
-    setGroupError(null);
-    setSelectedMemberIds((prev) =>
-      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
-    );
-  };
-
-  const handleToggleWomenOnlyGroup = () => {
-    if (!canAccessWomenOnly) return;
-    setGroupWomenOnly((prev) => {
-      const next = !prev;
-      if (next) {
-        const eligibleIds = new Set(
-          individualPeers.filter(isMemberEligibleForWomenOnly).map((p) => p.id)
-        );
-        const kept = selectedMemberIds.filter((id) => eligibleIds.has(id));
-        if (kept.length > 0) {
-          setSelectedMemberIds(kept);
-        } else {
-          const firstEligible = individualPeers.find((p) => eligibleIds.has(p.id));
-          setSelectedMemberIds(firstEligible ? [firstEligible.id] : []);
-        }
-      }
-      return next;
-    });
-  };
-
-  const handleCreateGroupSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setGroupError(null);
-
-    const trimmedMeetingPoint = groupMeetingPoint.trim();
-    const effectiveWomenOnly = canAccessWomenOnly && groupWomenOnly;
-    const eligibleIds = effectiveWomenOnly
-      ? new Set(individualPeers.filter(isMemberEligibleForWomenOnly).map((p) => p.id))
-      : null;
-    const filteredMemberIds = eligibleIds
-      ? selectedMemberIds.filter((id) => eligibleIds.has(id))
-      : selectedMemberIds;
-
-    const groupPayload = {
-      title: groupTitle,
-      originId: groupOriginId,
-      destinationId: groupDestId,
-      departureTime: groupTime,
-      memberIds: filteredMemberIds,
-      ...(trimmedMeetingPoint ? { meetingPoint: trimmedMeetingPoint } : {}),
-      womenOnly: effectiveWomenOnly,
-      maxSeats: groupMaxSeats,
-    };
-
-    const res = createWalkingGroup(groupPayload);
-
-    if (!res.success || !res.group) {
-      setGroupError(res.error ?? 'Não foi possível criar o grupo.');
-      return;
-    }
-
-    setGroupTitle('');
-    setGroupMeetingPoint('');
-    setGroupMaxSeats(4);
-    setGroupWomenOnly(false);
-    setIsCreatingGroup(false);
-    onOpenChat(res.group.id);
   };
 
   const handleCopyInvite = (compId: string, inviteText: string) => {
@@ -797,260 +632,18 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
 
             {/* Inline Group Creation Panel (no nested sheet/modal) */}
             {isCreatingGroup && (
-              <form
-                onSubmit={handleCreateGroupSubmit}
-                noValidate
-                className={`rounded-2xl p-3.5 border space-y-3 overflow-hidden ${
-                  isNightMap
-                    ? 'bg-[#111C34] border-[#334155]'
-                    : 'bg-[#F8FAFC] border-[#D5E0EE]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold inline-flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#2563EB]" aria-hidden="true" />
-                    <span>Novo grupo de caminhada</span>
-                  </span>
-                  <span className={`text-[11px] ${mutedTextClass}`}>
-                    Abre o chat ao criar
-                  </span>
-                </div>
-
-                <div>
-                  <label htmlFor="group-title-input" className="sr-only">
-                    Nome do grupo
-                  </label>
-                  <input
-                    id="group-title-input"
-                    type="text"
-                    value={groupTitle}
-                    onChange={(e) => {
-                      setGroupTitle(e.target.value);
-                      if (groupError) setGroupError(null);
-                    }}
-                    placeholder="Ex: Volta CTC → Terminal"
-                    aria-label="Nome do grupo"
-                    className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm outline-none transition-colors ${inputClass}`}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="group-origin-select"
-                      className={`block text-[11px] font-medium mb-1 ${mutedTextClass}`}
-                    >
-                      Saída
-                    </label>
-                    <select
-                      id="group-origin-select"
-                      value={groupOriginId}
-                      onChange={(e) => setGroupOriginId(e.target.value)}
-                      aria-label="Origem do grupo"
-                      className={`min-w-0 w-full min-h-[44px] px-2.5 rounded-xl border text-xs font-medium outline-none ${inputClass}`}
-                    >
-                      {UFSC_LANDMARKS.map((node) => (
-                        <option key={node.id} value={node.id}>
-                          {node.shortName}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="group-dest-select"
-                      className={`block text-[11px] font-medium mb-1 ${mutedTextClass}`}
-                    >
-                      Destino
-                    </label>
-                    <select
-                      id="group-dest-select"
-                      value={groupDestId}
-                      onChange={(e) => setGroupDestId(e.target.value)}
-                      aria-label="Destino do grupo"
-                      className={`min-w-0 w-full min-h-[44px] px-2.5 rounded-xl border text-xs font-medium outline-none ${inputClass}`}
-                    >
-                      {UFSC_LANDMARKS.map((node) => (
-                        <option key={node.id} value={node.id}>
-                          {node.shortName}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="min-w-0 w-full max-w-full overflow-hidden">
-                  <label
-                    htmlFor="group-time-input"
-                    className={`block text-[11px] font-medium mb-1 ${mutedTextClass}`}
-                  >
-                    Horário de saída
-                  </label>
-                  <input
-                    id="group-time-input"
-                    type="time"
-                    value={groupTime}
-                    onChange={(e) => {
-                      setGroupTime(e.target.value);
-                      if (groupError) setGroupError(null);
-                    }}
-                    aria-label="Horário de saída"
-                    className={`min-w-0 w-full max-w-full box-border block appearance-none min-h-[44px] px-3 rounded-xl border text-sm outline-none ${inputClass}`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="group-meeting-point-input"
-                    className={`block text-[11px] font-medium mb-1 ${mutedTextClass}`}
-                  >
-                    Ponto de encontro
-                  </label>
-                  <input
-                    id="group-meeting-point-input"
-                    type="text"
-                    maxLength={80}
-                    value={groupMeetingPoint}
-                    onChange={(e) => {
-                      setGroupMeetingPoint(e.target.value);
-                      if (groupError) setGroupError(null);
-                    }}
-                    placeholder="Ex: Catraca principal da BU"
-                    aria-label="Ponto de encontro"
-                    className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm outline-none transition-colors ${inputClass}`}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <div>
-                    <p className={`text-[11px] font-medium mb-1 ${mutedTextClass}`}>
-                      Vagas no grupo
-                    </p>
-                    <div
-                      role="group"
-                      aria-label="Vagas no grupo"
-                      className="grid grid-cols-4 gap-1.5"
-                    >
-                      {[3, 4, 5, 6].map((seats) => {
-                        const active = groupMaxSeats === seats;
-                        return (
-                          <button
-                            key={seats}
-                            type="button"
-                            onClick={() => setGroupMaxSeats(seats)}
-                            aria-pressed={active}
-                            className={`min-h-[44px] rounded-xl text-xs font-semibold border transition-all active:scale-[0.97] cursor-pointer ${
-                              active
-                                ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                                : isNightMap
-                                  ? 'bg-[#0B1120] text-[#E2E8F0] border-[#1E293B] hover:border-[#5EC2F3]'
-                                  : 'bg-[#FFFFFF] text-[#0F172A] border-[#D5E0EE] hover:border-[#2563EB]'
-                            }`}
-                          >
-                            {seats} vagas
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {canAccessWomenOnly && (
-                    <button
-                      type="button"
-                      onClick={handleToggleWomenOnlyGroup}
-                      aria-pressed={groupWomenOnly}
-                      className={`w-full min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-between gap-2 transition-all active:scale-[0.98] cursor-pointer ${
-                        groupWomenOnly
-                          ? isNightMap
-                            ? 'bg-[#EC4899]/20 text-[#FBCFE8] border-[#EC4899]/60'
-                            : 'bg-[#FDF2F8] text-[#9D174D] border-[#F472B6]'
-                          : isNightMap
-                            ? 'bg-[#0B1120] text-[#E2E8F0] border-[#1E293B] hover:border-[#F472B6]/50'
-                            : 'bg-[#FFFFFF] text-[#0F172A] border-[#D5E0EE] hover:border-[#DB2777]/50'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <ShieldCheck
-                          className={`w-4 h-4 shrink-0 ${
-                            groupWomenOnly
-                              ? isNightMap
-                                ? 'text-[#F472B6]'
-                                : 'text-[#BE185D]'
-                              : mutedTextClass
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span>Grupo feminino verificado</span>
-                      </span>
-                      <span className="text-[11px] font-bold">
-                        {groupWomenOnly ? 'Ativo' : 'Opcional'}
-                      </span>
-                    </button>
-                  )}
-                </div>
-
-                <div>
-                  <p className={`text-[11px] font-medium mb-1.5 ${mutedTextClass}`}>
-                    Convidar colegas ({selectedMemberIds.length} selecionado
-                    {selectedMemberIds.length === 1 ? '' : 's'})
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {selectablePeers.map((peer, idx) => {
-                      const selected = selectedMemberIds.includes(peer.id);
-                      return (
-                        <button
-                          key={peer.id}
-                          type="button"
-                          onClick={() => toggleMember(peer.id)}
-                          aria-pressed={selected}
-                          className={`min-h-[44px] px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 border transition-all active:scale-[0.97] cursor-pointer ${
-                            selected
-                              ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                              : isNightMap
-                                ? 'bg-[#0B1120] text-[#E2E8F0] border-[#1E293B] hover:border-[#5EC2F3]'
-                                : 'bg-[#FFFFFF] text-[#0F172A] border-[#D5E0EE] hover:border-[#2563EB]'
-                          }`}
-                        >
-                          <TrioCharacterAvatar
-                            variant={pickTrioVariant(idx)}
-                            size={20}
-                          />
-                          <span>{peer.name.split(' ')[0]}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {groupWomenOnly && filteredOutByEmailCount > 0 && (
-                    <p
-                      role="status"
-                      className={`mt-2 text-[11px] leading-snug ${
-                        isNightMap ? 'text-[#FBCFE8]' : 'text-[#9D174D]'
-                      }`}
-                    >
-                      Filtro por e-mail ativo: {filteredOutByEmailCount} conta(s) com primeiro nome masculino no e-mail @ufsc.br excluída(s) automaticamente.
-                    </p>
-                  )}
-                </div>
-
-                {groupError && (
-                  <p
-                    role="alert"
-                    className={`text-xs font-medium ${
-                      isNightMap ? 'text-[#FF6B6B]' : 'text-[#D70015]'
-                    }`}
-                  >
-                    {groupError}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  className="w-full min-h-[44px] px-4 rounded-full bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  Criar e abrir chat
-                </button>
-              </form>
+              <CreateWalkingGroupForm
+                isNightMap={isNightMap}
+                activeOriginId={activeOriginId}
+                activeDestinationId={activeDestinationId}
+                individualPeers={individualPeers}
+                canAccessWomenOnly={canAccessWomenOnly}
+                onCreateGroup={createWalkingGroup}
+                onGroupCreated={(group) => {
+                  setIsCreatingGroup(false);
+                  onOpenChat(group.id);
+                }}
+              />
             )}
 
             {visibleCompanions.length === 0 ? (
@@ -1072,38 +665,28 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                 }`}
               >
                 {visibleCompanions.map((comp) => {
-                  const compMeta = comp as CompanionWithMeta;
                   const onCorridor =
                     pathSet.has(comp.originId) || pathSet.has(comp.destinationId);
-                  const compOrigin = landmarkShortMap.get(comp.originId) ?? comp.originId;
+                  const compOrigin = LANDMARK_LABEL_BY_ID.get(comp.originId) ?? comp.originId;
                   const compDest =
-                    landmarkShortMap.get(comp.destinationId) ?? comp.destinationId;
+                    LANDMARK_LABEL_BY_ID.get(comp.destinationId) ?? comp.destinationId;
                   const members = comp.isGroup && comp.members ? comp.members : [];
                   const title = comp.groupTitle || comp.name;
-                  const occupiedSeats = comp.isGroup
-                    ? members.length + (comp.isUserJoined ? 1 : 0)
-                    : comp.isUserJoined
-                      ? 2
-                      : 1;
+                  const occupiedSeats = getCompanionOccupiedSeats(comp);
                   const isGroupFull =
-                    typeof compMeta.maxSeats === 'number' &&
-                    occupiedSeats >= compMeta.maxSeats &&
+                    typeof comp.maxSeats === 'number' &&
+                    occupiedSeats >= comp.maxSeats &&
                     !comp.isUserJoined;
-                  const appOrigin =
-                    typeof window !== 'undefined' && window.location?.origin
-                      ? window.location.origin
-                      : 'https://ilumina-ufsc.pages.dev';
-                  // Privacidade Grupo Feminino: link opaco sem vazar ponto de encontro, horário nem trajeto em texto aberto
-                  const inviteLines = compMeta.womenOnly
-                    ? `Ilumina UFSC • Convite para Grupo Feminino verificado. Acesse com sua conta UFSC verificada para ver o ponto de encontro e horário: ${appOrigin}/?convite=${encodeURIComponent(comp.inviteToken ?? comp.id)}`
-                    : [
-                        `Ilumina UFSC • ${title}`,
-                        `Trajeto: ${compOrigin} → ${compDest} às ${comp.departureTime}`,
-                        compMeta.meetingPoint ? `Encontro: ${compMeta.meetingPoint}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' • ');
-                  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(inviteLines)}`;
+                  const { inviteText, whatsappUrl } = buildWhatsAppInvite({
+                    id: comp.id,
+                    title,
+                    originLabel: compOrigin,
+                    destLabel: compDest,
+                    departureTime: comp.departureTime,
+                    meetingPoint: comp.meetingPoint,
+                    womenOnly: comp.womenOnly,
+                    inviteToken: comp.inviteToken,
+                  });
 
                   return (
                     <li
@@ -1128,7 +711,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                             </span>
                           ) : (
                             <TrioCharacterAvatar
-                              variant={getVariantForId(comp.id)}
+                              variant={getTrioVariantForId(comp.id)}
                               size={40}
                               className="shrink-0"
                             />
@@ -1137,7 +720,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-sm font-semibold truncate">{title}</span>
-                              {compMeta.womenOnly && (
+                              {comp.womenOnly && (
                                 <span
                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                     isNightMap
@@ -1161,7 +744,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                                   <span>{members.length + 1} no grupo</span>
                                 </span>
                               )}
-                              {typeof compMeta.maxSeats === 'number' && (
+                              {typeof comp.maxSeats === 'number' && (
                                 <span
                                   className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums ${
                                     isNightMap
@@ -1169,7 +752,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                                       : 'bg-[#E2E8F0]/70 text-[#334155]'
                                   }`}
                                 >
-                                  {occupiedSeats}/{compMeta.maxSeats} vagas
+                                  {occupiedSeats}/{comp.maxSeats} vagas
                                 </span>
                               )}
                               {onCorridor && (
@@ -1187,7 +770,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
 
                             <p className={`text-xs truncate mt-0.5 ${mutedTextClass}`}>
                               {comp.isGroup && members.length > 0
-                                ? `Com ${members.map((m) => m.name.split(' ')[0]).join(', ')}`
+                                ? `Com ${buildPeerDisplayName(members)}`
                                 : comp.ufscAffiliation}
                             </p>
 
@@ -1197,10 +780,10 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                               {comp.departureTime}
                             </p>
 
-                            {compMeta.meetingPoint && (
+                            {comp.meetingPoint && (
                               <p className={`text-xs mt-0.5 truncate ${mutedTextClass}`}>
                                 <MapPin className="inline w-3 h-3 -mt-0.5 mr-1" aria-hidden="true" />
-                                Encontro: {compMeta.meetingPoint}
+                                Encontro: {comp.meetingPoint}
                               </p>
                             )}
                           </div>
@@ -1253,7 +836,7 @@ export const RouteSheet: React.FC<RouteSheetProps> = ({
                           href={whatsappUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          onClick={() => handleCopyInvite(comp.id, inviteLines)}
+                          onClick={() => handleCopyInvite(comp.id, inviteText)}
                           aria-label={`Compartilhar no WhatsApp convite de ${title}`}
                           className={`min-h-[44px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-all active:scale-[0.97] shrink-0 ${
                             copiedInviteId === comp.id

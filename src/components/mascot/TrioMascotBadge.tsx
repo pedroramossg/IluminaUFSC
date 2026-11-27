@@ -16,6 +16,14 @@ export function pickTrioVariant(index: number): TrioVariant {
   return order[Math.abs(index) % order.length]!;
 }
 
+export function getTrioVariantForId(id: string): TrioVariant {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  }
+  return pickTrioVariant(hash);
+}
+
 /**
  * Miniature expressive orb sharing the exact WelcomeBack trio visual identity
  * (Sky Blue, Solar Gold, Friendly Pink) to keep Home, Map, Chat, Lights & Reports unified.

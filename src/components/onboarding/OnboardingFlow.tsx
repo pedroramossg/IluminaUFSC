@@ -1,13 +1,10 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { LayoutGroup, motion, AnimatePresence, useIsPresent, type Variants, type Transition } from 'motion/react';
+import { LayoutGroup, motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   ShieldCheck,
-  MapPin,
   Clock,
   Moon,
   Sun,
-  Users,
-  Lightbulb,
   ChevronLeft,
   ArrowRight,
 } from 'lucide-react';
@@ -16,10 +13,9 @@ import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { SfIcon } from '../ui/SfIcon';
 import { DropletMascot } from '../mascot/DropletMascot';
 import type { StateId } from '../../mascot/bloub/states';
-import type { GovBrSession, WomenSpaceStatus } from '../../types/campus';
+import type { GovBrSession } from '../../types/campus';
 import { findRoute } from '../../engine/routing';
 import { UfscInstitutionalAuthSchema } from '../../security/schemas';
-import { getWomenSpaceEligibility } from '../../security/genderGuard';
 import { IS_DEMO_ALLOWED } from '../../utils/envFlags';
 import {
   DEMO_UFSC_EMAIL,
@@ -34,131 +30,21 @@ import { FocusFlightIntro } from './FocusFlightIntro';
 import { InteractiveCrewSignUp } from './crew/InteractiveCrewSignUp';
 import { VerificationCodeOtp } from './VerificationCodeOtp';
 import { WelcomeBackTrioShowcase, useWelcomeBackGaze } from './WelcomeBackTrioShowcase';
-
-const StepSlide = React.forwardRef<
-  HTMLDivElement,
-  {
-    direction: number;
-    variants: Variants;
-    transition: Transition;
-    children: React.ReactNode;
-  }
->(({ direction, variants, transition, children }, ref) => {
-  const isPresent = useIsPresent();
-  return (
-    <motion.div
-      ref={ref}
-      custom={direction}
-      variants={variants}
-      initial="enter"
-      animate="center"
-      exit="exit"
-      transition={transition}
-      aria-hidden={!isPresent}
-      inert={!isPresent || undefined}
-      className={!isPresent ? 'pointer-events-none select-none' : undefined}
-    >
-      {children}
-    </motion.div>
-  );
-});
-StepSlide.displayName = 'StepSlide';
+import {
+  APPLE_EASE,
+  HERO_DROPLET_STATES,
+  STEPS,
+  StepSlide,
+  TIME_SLOTS,
+  UFSC_OPTIONS,
+  resolveWomenSpaceStatus,
+  type OnboardingStep,
+} from './onboardingConstants';
+import { OnboardingStepPreview } from './OnboardingStepPreview';
 
 export interface OnboardingFlowProps {
   onComplete?: () => void;
   initialStage?: 'intro' | 'wizard';
-}
-
-type OnboardingStep = 1 | 2 | 3 | 4 | 5;
-
-const STEPS: Array<1 | 2 | 3 | 4> = [1, 2, 3, 4];
-
-const APPLE_EASE = [0.23, 1, 0.32, 1] as const;
-
-const UFSC_OPTIONS = [
-  { id: 'bu', label: 'BU', shortName: 'BU', name: 'Biblioteca Central' },
-  { id: 'ru', label: 'RU', shortName: 'RU', name: 'Restaurante Universitário' },
-  { id: 'eps', label: 'CTC / EPS', shortName: 'CTC / EPS', name: 'Centro Tecnológico (CTC / EPS)' },
-  { id: 'cce', label: 'CCE', shortName: 'CCE', name: 'Centro de Comunicação e Expressão' },
-  { id: 'cse', label: 'CSE', shortName: 'CSE', name: 'Centro Socioeconômico' },
-  { id: 'ccj', label: 'CCJ', shortName: 'CCJ', name: 'Centro de Ciências Jurídicas' },
-  { id: 'cfh', label: 'CFH', shortName: 'CFH', name: 'Centro de Filosofia e Ciências Humanas' },
-  { id: 'cfm', label: 'CFM', shortName: 'CFM', name: 'CFM — Química, Física e Matemática' },
-  { id: 'eqa_tunel', label: 'Túnel EQA', shortName: 'Túnel EQA', name: 'Túnel do EQA' },
-  { id: 'cds', label: 'CDS', shortName: 'CDS', name: 'Centro de Desportos' },
-  { id: 'dce', label: 'DCE', shortName: 'DCE', name: 'DCE Luiz Travassos' },
-  { id: 'elase', label: 'Elase', shortName: 'Elase', name: 'Saída pela Elase' },
-  { id: 'cultura', label: 'Cultura', shortName: 'Cultura', name: 'Centro de Cultura e Eventos' },
-  { id: 'certi', label: 'CERTI', shortName: 'CERTI', name: 'Fundação CERTI' },
-  { id: 'hu', label: 'HU', shortName: 'HU', name: 'Hospital Universitário' },
-  { id: 'reitoria', label: 'Reitoria', shortName: 'Reitoria', name: 'Gabinete da Reitoria' },
-  { id: 'bosque', label: 'Bosque', shortName: 'Bosque', name: 'Bosque e Planetário' },
-  { id: 'aplicacao', label: 'Aplicação', shortName: 'Aplicação', name: 'Colégio de Aplicação' },
-];
-
-const TIME_SLOTS = ['17h–19h', '19h–21h', '21h–23h'];
-
-const HERO_DROPLET_STATES: StateId[] = [
-  'orbit',
-  'play',
-  'wink',
-  'comet',
-  'egg',
-  'hexagon',
-  'idle',
-];
-
-/**
- * Smooth ease-out count-up for numeric metrics while keeping DOM labels immediately mounted.
- */
-function useCountUp(target: number, active: boolean, reducedMotion: boolean): number {
-  const [value, setValue] = useState<number>(target);
-
-  useEffect(() => {
-    if (!active || reducedMotion || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
-      setValue(target);
-      return;
-    }
-
-    const startValue = Math.max(0, Math.round(target * 0.45));
-    const duration = 420;
-    let startTime: number | null = null;
-    let rafId = 0;
-
-    setValue(startValue);
-
-    const tick = (now: number) => {
-      if (startTime === null) startTime = now;
-      const progress = Math.min(1, (now - startTime) / duration);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(Math.round(startValue + (target - startValue) * eased));
-      if (progress < 1) {
-        rafId = window.requestAnimationFrame(tick);
-      }
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [target, active, reducedMotion]);
-
-  return value;
-}
-
-function resolveWomenSpaceStatus(
-  email: string,
-  name: string,
-  serverStatus?: WomenSpaceStatus
-): WomenSpaceStatus {
-  if (serverStatus) return serverStatus;
-  const eligibility = getWomenSpaceEligibility({
-    name,
-    affiliation: 'UFSC',
-    ufscEmail: email,
-    verifiedAt: '',
-  });
-  if (eligibility === 'verified') return 'verified';
-  if (eligibility === 'pending') return 'pending';
-  return 'none';
 }
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
@@ -288,11 +174,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   }, [companionMatches, selectedBuildings, previewRoute]);
 
   const verifiedPeersCount = Math.max(matchingCompanions.length, 3);
-  const animatedIllum = useCountUp(previewRoute.illuminationPercentage, step === 3, prefersReducedMotion);
-  const animatedMinutes = useCountUp(previewRoute.estimatedMinutes, step === 3, prefersReducedMotion);
-  const animatedPeers = useCountUp(verifiedPeersCount, step === 3, prefersReducedMotion);
-
-  const step3MascotState: StateId = companionHighlighted ? 'hexagon' : 'play';
 
   const selectedBuildingLabels = selectedBuildings
     .map((id) => UFSC_OPTIONS.find((opt) => opt.id === id)?.shortName ?? id.toUpperCase())
@@ -881,229 +762,30 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       variants={stepVariants}
                       transition={stepTransition}
                     >
-                      {/* Top Navigation Row (matches Step 2 & Step 4 top-left iOS Back placement) */}
-                      <div className="flex items-center justify-between gap-2 mb-3">
-                        <button
-                          type="button"
-                          onClick={() => goToStep(2)}
-                          className={`min-h-[44px] inline-flex items-center gap-0.5 pl-1.5 pr-3 py-2 rounded-full text-sm font-medium active:scale-[0.96] transition-[transform,background-color] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${darkMode
-                            ? 'text-[#5EC2F3] bg-white/10 hover:bg-white/15 border border-white/15'
-                            : 'text-[#2563EB] bg-[#EFF6FF]/90 hover:bg-[#DBEAFE]/80 border border-[#DBEAFE]/80'
-                            }`}
-                        >
-                          <ChevronLeft className="w-5 h-5 -ml-0.5 shrink-0" aria-hidden="true" />
-                          <span>Voltar</span>
-                        </button>
-                        {renderContextPill(
+                      <OnboardingStepPreview
+                        isActive={step === 3}
+                        darkMode={darkMode}
+                        prefersReducedMotion={prefersReducedMotion}
+                        sharedSpring={sharedSpring}
+                        contextPill={renderContextPill(
                           darkMode
                             ? 'bg-[#064E3B]/60 text-[#6EE7B7] border border-[#10B981]/30'
                             : 'bg-[#D1FAE5] text-[#065F46] border border-[#A7F3D0]'
                         )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <span className="block text-xs uppercase tracking-wider font-semibold text-[var(--label-secondary)] mb-1">
-                            Aha! Preview
-                          </span>
-                          <h2 className="text-2xl font-semibold tracking-tight text-[var(--label-primary)]">
-                            Seu corredor inteligente
-                          </h2>
-                          <p className="text-sm text-[var(--label-secondary)] mt-1">
-                            Trajeto seguro calculado para seu perfil
-                          </p>
-                        </div>
-
-                        <motion.div
-                          layoutId={prefersReducedMotion ? undefined : 'onboard-hero-mascot'}
-                          transition={sharedSpring}
-                          className="shrink-0"
-                        >
-                          <DropletMascot
-                            state={step3MascotState}
-                            expression={companionHighlighted ? 'fier' : 'heureux'}
-                            size={76}
-                            inkColor={darkMode ? '#5EC2F3' : '#2563EB'}
-                            paperColor={darkMode ? '#14191F' : '#FFFFFF'}
-                            notifColor="#10B981"
-                            interactive
-                            onTap={() => setCompanionHighlighted((prev) => !prev)}
-                            ariaLabel="Mascote celebrando seu corredor seguro"
-                          />
-                        </motion.div>
-                      </div>
-
-                      {/* Personalized Recap & Progressive Calibration Strip */}
-                      <div
-                        className={`mt-4 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl border text-xs ${darkMode
-                          ? 'bg-[#101D2C] border-[#5EC2F3]/20'
-                          : 'bg-[#EFF6FF] border-[#DBEAFE]'
-                          }`}
-                      >
-                        <span className={`font-medium ${darkMode ? 'text-[#BAE6FD]' : 'text-[#1E3A8A]'}`}>
-                          Construído para o seu trajeto:{' '}
-                          <strong className="font-semibold">
-                            {corridorLabel} • {timeSlot} • {appTheme === 'escuro' ? 'Modo Escuro' : 'Modo Claro'}
-                          </strong>
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${darkMode
-                            ? 'text-[#6EE7B7] bg-[#0B1F19] border-[#10B981]/30'
-                            : 'text-[#065F46] bg-white border-[#A7F3D0]'
-                            }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`w-1.5 h-1.5 rounded-full bg-[#10B981] ${prefersReducedMotion ? '' : 'animate-pulse'
-                              }`}
-                          />
-                          Calibrado com postes da Trindade
-                        </span>
-                      </div>
-
-                      {/* Corridor Origin/Destination Card */}
-                      <div className="mt-3.5 p-4 rounded-2xl bg-[var(--bg-elevated-secondary)] border border-[var(--separator)] space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <MapPin
-                              className={`w-4 h-4 ${darkMode ? 'text-[#5EC2F3]' : 'text-[#2563EB]'}`}
-                              aria-hidden="true"
-                            />
-                            <span className="text-sm font-semibold uppercase text-[var(--label-primary)]">
-                              {corridorLabel}
-                            </span>
-                          </div>
-                          <span
-                            className={`text-xs font-semibold px-2 py-0.5 rounded-full border border-[var(--separator)] ${darkMode
-                              ? 'bg-[#0E1319] text-[#5EC2F3]'
-                              : 'bg-white text-[#2563EB]'
-                              }`}
-                          >
-                            {timeSlot}
-                          </span>
-                        </div>
-
-                        {/* Illumination & Distance Stat with smooth count-up */}
-                        <div className="grid grid-cols-2 gap-3 pt-1">
-                          <div
-                            className={`p-3 rounded-xl border border-[var(--separator)] ${darkMode ? 'bg-[#0E1319]/90' : 'bg-white'
-                              }`}
-                          >
-                            <div className="flex items-center gap-1.5 text-xs text-[var(--label-secondary)] font-medium">
-                              <Lightbulb className="w-3.5 h-3.5 text-[#10B981]" aria-hidden="true" />
-                              <span>Iluminação</span>
-                            </div>
-                            <div className="text-2xl font-semibold text-[var(--label-primary)] mt-1 tabular-nums">
-                              {animatedIllum}
-                              <span className="text-sm font-normal text-[var(--label-secondary)]">% iluminado</span>
-                            </div>
-                          </div>
-
-                          <div
-                            className={`p-3 rounded-xl border border-[var(--separator)] ${darkMode ? 'bg-[#0E1319]/90' : 'bg-white'
-                              }`}
-                          >
-                            <div className="flex items-center gap-1.5 text-xs text-[var(--label-secondary)] font-medium">
-                              <Clock
-                                className={`w-3.5 h-3.5 ${darkMode ? 'text-[#5EC2F3]' : 'text-[#2563EB]'}`}
-                                aria-hidden="true"
-                              />
-                              <span>Caminhada</span>
-                            </div>
-                            <div className="text-2xl font-semibold text-[var(--label-primary)] mt-1 tabular-nums">
-                              ~{animatedMinutes}{' '}
-                              <span className="text-sm font-normal text-[var(--label-secondary)]">min a pé</span>
-                            </div>
-                            <div className="text-xs text-[var(--label-secondary)]">
-                              {previewRoute.distanceMeters}m de extensão
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Interactive Verified Peers Preview Card */}
-                        <button
-                          type="button"
-                          aria-pressed={companionHighlighted}
-                          onClick={() => setCompanionHighlighted((prev) => !prev)}
-                          className={`w-full min-h-[44px] p-3 rounded-xl border flex items-center justify-between gap-3 text-left transition-[transform,background-color,border-color,color] duration-150 enabled:active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${companionHighlighted
-                            ? darkMode
-                              ? 'bg-[#5EC2F3] text-[#0A0A0A] border-[#5EC2F3]'
-                              : 'bg-[#2563EB] text-white border-[#2563EB]'
-                            : darkMode
-                              ? 'bg-[#0E1319]/90 text-[var(--label-primary)] border-[var(--separator)] hover:border-[#5EC2F3]/50'
-                              : 'bg-white text-[#111827] border-[#E5EAF4] hover:border-[#2563EB]/40'
-                            }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Users
-                              className={`w-4 h-4 shrink-0 ${companionHighlighted
-                                ? darkMode
-                                  ? 'text-[#0A0A0A]'
-                                  : 'text-white'
-                                : darkMode
-                                  ? 'text-[#5EC2F3]'
-                                  : 'text-[#2563EB]'
-                                }`}
-                              aria-hidden="true"
-                            />
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium tabular-nums">
-                                {animatedPeers} estudantes verificados
-                              </div>
-                              <div
-                                className={`text-xs ${companionHighlighted
-                                  ? darkMode
-                                    ? 'text-[#0A0A0A]/80'
-                                    : 'text-white/85'
-                                  : 'text-[var(--label-secondary)]'
-                                  }`}
-                              >
-                                Caminhando no seu horário
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex -space-x-1.5 overflow-hidden shrink-0" aria-hidden="true">
-                            <span
-                              className={`inline-block h-6 w-6 rounded-full bg-[#2563EB] text-white text-[10px] font-semibold text-center leading-6 ring-2 ${darkMode ? 'ring-[#0E1319]' : 'ring-white'
-                                }`}
-                            >
-                              MS
-                            </span>
-                            <span
-                              className={`inline-block h-6 w-6 rounded-full bg-[#111827] text-white text-[10px] font-semibold text-center leading-6 ring-2 ${darkMode ? 'ring-[#0E1319]' : 'ring-white'
-                                }`}
-                            >
-                              CD
-                            </span>
-                            <span
-                              className={`inline-block h-6 w-6 rounded-full bg-[#10B981] text-white text-[10px] font-semibold text-center leading-6 ring-2 ${darkMode ? 'ring-[#0E1319]' : 'ring-white'
-                                }`}
-                            >
-                              GS
-                            </span>
-                          </div>
-                        </button>
-                      </div>
-
-                      {/* Trust statement */}
-                      <p className="text-xs text-[var(--label-secondary)] mt-4 leading-relaxed">
-                        Você não precisa caminhar no escuro ou sozinho. Complete a verificação institucional UFSC para entrar em grupos de caminhada monitorada.
-                      </p>
-
-                      {/* Primary Full-Width Apple Pill CTA */}
-                      <div className="mt-7">
-                        <button
-                          type="button"
-                          onClick={() => goToStep(4)}
-                          className={`w-full min-h-[48px] px-4 rounded-full text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-2 enabled:active:scale-[0.97] transition-[transform,background-color] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${darkMode
-                            ? 'bg-white text-[#0A0A0A] hover:bg-white/92 shadow-sm'
-                            : 'bg-[#111827] text-white hover:bg-[#1F2937] shadow-sm'
-                            }`}
-                        >
-                          <span>Validar acesso UFSC</span>
-                          <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        </button>
-                      </div>
+                        corridorLabel={corridorLabel}
+                        timeSlot={timeSlot}
+                        appTheme={appTheme}
+                        illuminationPercentage={previewRoute.illuminationPercentage}
+                        estimatedMinutes={previewRoute.estimatedMinutes}
+                        distanceMeters={previewRoute.distanceMeters}
+                        verifiedPeersCount={verifiedPeersCount}
+                        companionHighlighted={companionHighlighted}
+                        onToggleCompanionHighlight={() =>
+                          setCompanionHighlighted((prev) => !prev)
+                        }
+                        onBack={() => goToStep(2)}
+                        onContinue={() => goToStep(4)}
+                      />
                     </StepSlide>
                   )}
 

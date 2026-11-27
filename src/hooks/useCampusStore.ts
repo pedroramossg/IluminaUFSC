@@ -14,7 +14,6 @@ import type {
   EdgeRatingSummary,
   IncidentReport,
   CompanionMatch,
-  GroupMember,
   ChatMessage,
   GovBrSession,
   RouteMode,
@@ -22,7 +21,7 @@ import type {
   ReportCategory,
   Coordinates,
 } from '../types/campus';
-import { getSeedCampusState, UFSC_LANDMARKS } from '../data/ufscTrindade';
+import { getSeedCampusState } from '../data/ufscTrindade';
 import { findRoute } from '../engine/routing';
 import { loadCampusState, saveCampusState, CAMPUS_STORAGE_KEY } from '../security/storage';
 import {
@@ -31,14 +30,10 @@ import {
   ChatMessageSchema,
   ScheduledDepartureSchema,
   WalkingGroupCreationSchema,
-  CompanionMatchSchema,
   UfscEmailSchema,
   isSafeText,
 } from '../security/schemas';
-import {
-  canUseWomenOnlyGroups,
-  isMemberEligibleForWomenOnly,
-} from '../security/genderGuard';
+import { canUseWomenOnlyGroups } from '../security/genderGuard';
 import { dataUrlToBlob } from '../security/fileValidation';
 import { IS_DEMO_ALLOWED } from '../utils/envFlags';
 import {
@@ -67,41 +62,32 @@ import {
 } from '../services/campusBackend';
 import { PUSH_OPTIN_STORAGE_KEY } from '../services/pushNotifications';
 import { getCurrentSupabaseUser, signOutUfscAuth } from '../services/ufscOtpAuth';
-import { pickTrioVariant } from '../components/mascot/TrioMascotBadge';
 import { useHaptics } from './useHaptics';
+import {
+  SYNC_CHANNEL_NAME,
+  type CampusSyncMessage,
+  appendChatMessage,
+  applyCampusSyncPayload,
+  buildContextualReply,
+  buildGroupMembers,
+  buildGroupWelcomeMessages,
+  buildPeerDisplayName,
+  computeNextEdgeRating,
+  createMessageId,
+  createReportId,
+  formatRouteLabel,
+  getCompanionOccupiedSeats,
+  incrementReportAbuseCount,
+  matchLandmarkByLocation,
+  mergeRemoteProfileAndDeparture,
+  mergeRemoteSnapshot,
+  pickSimulatedResponder,
+  toggleChatMessageReaction,
+  updateLampPostStatusInList,
+} from './campusStore/campusSync';
 
-const SYNC_CHANNEL_NAME = 'rua-escura-campus-sync';
-const LANDMARK_LABEL_BY_ID = new Map(UFSC_LANDMARKS.map((l) => [l.id, l.shortName]));
 const IS_TEST_ENV =
   (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === 'test';
-
-function createMessageId(): string {
-  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function buildContextualReply(
-  userText: string,
-  responderName: string,
-  routeLabel: string
-): string {
-  const lower = userText.toLowerCase();
-  const firstName = responderName.split(' ')[0] || 'Colega';
-  if (lower.includes('saio') || lower.includes('min') || lower.includes('cheg')) {
-    return `Fechado! Já estou saindo também — te encontro em poucos minutos no trajeto (${routeLabel}).`;
-  }
-  if (lower.includes('bu') || lower.includes('entrada') || lower.includes('ru') || lower.includes('ctc')) {
-    return `Combinado! Passo ali na entrada combinada seguindo por ${routeLabel}. Estou de mochila escura.`;
-  }
-  if (lower.includes('escuro') || lower.includes('poste') || lower.includes('luz')) {
-    return `Boa, vamos pela via mais iluminada mesmo. Se vermos poste apagado já registramos no app.`;
-  }
-  if (lower.includes('?') || lower.includes('vamos') || lower.includes('bora') || lower.includes('oi')) {
-    return `Bora sim! Aqui é ${firstName}, já deixei a rota ${routeLabel} aberta pra irmos juntos.`;
-  }
-  return `Recebido! Seguindo juntos por ${routeLabel} fica bem mais tranquilo.`;
-}
 
 export interface CreateWalkingGroupInput {
   title: string;
@@ -263,39 +249,19 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
       const snapshot = await fetchCampusSnapshot(uid);
       if (!snapshot) return;
 
-      updateState((prev) => ({
-        ...prev,
-        posts: snapshot.posts.length > 0 ? snapshot.posts : prev.posts,
-        edgeRatings:
-          Object.keys(snapshot.edgeRatings).length > 0
-            ? snapshot.edgeRatings
-            : prev.edgeRatings,
-        reports: snapshot.reports,
-        // Em produção conectada ao Supabase autenticado, não injeta colegas fictícios
-        companionMatches: uid ? snapshot.companionMatches : [],
-        chatMessages: uid ? snapshot.chatMessages : {},
-        blockedUserIds: snapshot.blockedUserIds,
-      }));
+      updateState((prev) => mergeRemoteSnapshot(prev, snapshot, uid));
     } catch {
       // Mantém último estado resiliente em offline temporário
     }
   }, [updateState]);
 
-  const broadcastSync = useCallback(
-    (
-      message:
-        | { type: 'chat-message'; companionId: string; chatMessage: ChatMessage }
-        | { type: 'group-created'; group: CompanionMatch; initialMessages: ChatMessage[] }
-        | { type: 'chat-reaction'; channelId: string; messageId: string; emoji: string; reactorId: string }
-    ) => {
-      try {
-        syncChannelRef.current?.postMessage({ ...message, tabId: tabIdRef.current });
-      } catch {
-        // Channel may be closed in test teardown
-      }
-    },
-    []
-  );
+  const broadcastSync = useCallback((message: CampusSyncMessage) => {
+    try {
+      syncChannelRef.current?.postMessage({ ...message, tabId: tabIdRef.current });
+    } catch {
+      // Channel may be closed in test teardown
+    }
+  }, []);
 
   // Hidratação Supabase + Realtime multiusuário (ativo apenas fora de testes quando env configurada)
   useEffect(() => {
@@ -316,35 +282,9 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
             fetchScheduledDepartureRemote(activeUserId).catch(() => null),
           ]);
           if (!disposed && (profile || remoteDeparture)) {
-            updateState((prev) => {
-              let nextScheduledDeparture = prev.scheduledDeparture;
-              if (remoteDeparture) {
-                const parsedDeparture = ScheduledDepartureSchema.safeParse(remoteDeparture);
-                if (parsedDeparture.success) {
-                  const localMs = prev.scheduledDeparture?.updatedAt
-                    ? Date.parse(prev.scheduledDeparture.updatedAt)
-                    : 0;
-                  const remoteMs = Date.parse(parsedDeparture.data.updatedAt);
-                  const safeLocalMs = Number.isNaN(localMs) ? 0 : localMs;
-                  const safeRemoteMs = Number.isNaN(remoteMs) ? 0 : remoteMs;
-                  if (!prev.scheduledDeparture || safeRemoteMs > safeLocalMs) {
-                    nextScheduledDeparture = parsedDeparture.data;
-                  }
-                }
-              }
-              return {
-                ...prev,
-                ...(profile
-                  ? {
-                      onboardingCompleted: true,
-                      selectedBuildings: profile.selectedBuildings,
-                      timeSlot: profile.timeSlot,
-                      userSession: profile.session,
-                    }
-                  : {}),
-                ...(nextScheduledDeparture ? { scheduledDeparture: nextScheduledDeparture } : {}),
-              };
-            });
+            updateState((prev) =>
+              mergeRemoteProfileAndDeparture(prev, profile, remoteDeparture)
+            );
           }
         }
 
@@ -383,79 +323,12 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         const data = event.data;
         if (!data || typeof data !== 'object' || data.tabId === tabIdRef.current) return;
 
-        if (data.type === 'chat-message' && typeof data.companionId === 'string' && data.chatMessage) {
-          const parsed = ChatMessageSchema.safeParse(data.chatMessage);
-          if (!parsed.success) return;
-          const incoming = data.chatMessage as ChatMessage;
-          setState((prev) => {
-            const existing = prev.chatMessages[data.companionId] || [];
-            if (existing.some((m) => m.id === incoming.id)) return prev;
-            const next = {
-              ...prev,
-              chatMessages: {
-                ...prev.chatMessages,
-                [data.companionId]: [...existing, incoming],
-              },
-            };
-            if (!initialState) saveCampusState(next);
-            return next;
-          });
-        } else if (data.type === 'group-created' && data.group) {
-          const parsedGroup = CompanionMatchSchema.safeParse(data.group);
-          if (!parsedGroup.success) return;
-          const incomingGroup = parsedGroup.data;
-          const initialMsgs = Array.isArray(data.initialMessages)
-            ? (data.initialMessages as ChatMessage[])
-            : [];
-          setState((prev) => {
-            if (prev.companionMatches.some((g) => g.id === incomingGroup.id)) return prev;
-            const next = {
-              ...prev,
-              companionMatches: [incomingGroup, ...prev.companionMatches],
-              chatMessages: {
-                ...prev.chatMessages,
-                [incomingGroup.id]: initialMsgs,
-              },
-            };
-            if (!initialState) saveCampusState(next);
-            return next;
-          });
-        } else if (
-          data.type === 'chat-reaction' &&
-          typeof data.channelId === 'string' &&
-          typeof data.messageId === 'string' &&
-          typeof data.emoji === 'string' &&
-          typeof data.reactorId === 'string'
-        ) {
-          setState((prev) => {
-            const list = prev.chatMessages[data.channelId];
-            if (!list) return prev;
-            const updated = list.map((msg) => {
-              if (msg.id !== data.messageId) return msg;
-              const currentReactions = msg.reactions ?? {};
-              const users = currentReactions[data.emoji] ?? [];
-              const nextUsers = users.includes(data.reactorId)
-                ? users.filter((id) => id !== data.reactorId)
-                : [...users, data.reactorId];
-              const nextReactions = { ...currentReactions };
-              if (nextUsers.length === 0) {
-                delete nextReactions[data.emoji];
-              } else {
-                nextReactions[data.emoji] = nextUsers;
-              }
-              return { ...msg, reactions: nextReactions };
-            });
-            const next = {
-              ...prev,
-              chatMessages: {
-                ...prev.chatMessages,
-                [data.channelId]: updated,
-              },
-            };
-            if (!initialState) saveCampusState(next);
-            return next;
-          });
-        }
+        setState((prev) => {
+          const next = applyCampusSyncPayload(prev, data, tabIdRef.current);
+          if (next === prev) return prev;
+          if (!initialState) saveCampusState(next);
+          return next;
+        });
       };
     }
 
@@ -538,17 +411,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
       // shortcut: em modo offline/local sem Supabase, aplica otimista sem RPC de quórum distribuído
       updateState((prev) => ({
         ...prev,
-        posts: prev.posts.map((post) => {
-          if (post.id !== postId) return post;
-          const nextBurnReason =
-            status === 'queimado' ? opts.burnReason ?? post.burnReason : undefined;
-          return {
-            ...post,
-            status,
-            burnReason: nextBurnReason,
-            lastUpdated: new Date().toISOString(),
-          };
-        }),
+        posts: updateLampPostStatusInList(prev.posts, postId, status, opts.burnReason, true),
       }));
       haptics.trigger('medium');
 
@@ -563,16 +426,12 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
             if (remoteRes.appliedStatus !== status) {
               updateState((prev) => ({
                 ...prev,
-                posts: prev.posts.map((post) =>
-                  post.id === postId
-                    ? {
-                        ...post,
-                        status: remoteRes.appliedStatus,
-                        burnReason:
-                          remoteRes.appliedStatus === 'queimado' ? opts.burnReason : undefined,
-                        lastUpdated: new Date().toISOString(),
-                      }
-                    : post
+                posts: updateLampPostStatusInList(
+                  prev.posts,
+                  postId,
+                  remoteRes.appliedStatus,
+                  opts.burnReason,
+                  false
                 ),
               }));
             }
@@ -614,33 +473,13 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         };
       }
 
-      updateState((prev) => {
-        const current = prev.edgeRatings[edgeId];
-        let updatedSummary: EdgeRatingSummary;
-        if (!current || current.count === 0) {
-          updatedSummary = {
-            averageRating: rating,
-            count: 1,
-          };
-        } else {
-          const newCount = current.count + 1;
-          const newAvg = Number(
-            ((current.averageRating * current.count + rating) / newCount).toFixed(1)
-          );
-          updatedSummary = {
-            averageRating: newAvg,
-            count: newCount,
-          };
-        }
-
-        return {
-          ...prev,
-          edgeRatings: {
-            ...prev.edgeRatings,
-            [edgeId]: updatedSummary,
-          },
-        };
-      });
+      updateState((prev) => ({
+        ...prev,
+        edgeRatings: {
+          ...prev.edgeRatings,
+          [edgeId]: computeNextEdgeRating(prev.edgeRatings[edgeId], rating),
+        },
+      }));
 
       const uid = stateRef.current.userSession?.userId;
       if (!IS_TEST_ENV && isBackendActive() && uid) {
@@ -670,18 +509,8 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         };
       }
 
-      const locationLower = validation.data.location.toLowerCase();
-      const matchedNode = UFSC_LANDMARKS.find(
-        (node) =>
-          node.name.toLowerCase().includes(locationLower) ||
-          locationLower.includes(node.shortName.toLowerCase()) ||
-          node.id.toLowerCase() === locationLower
-      );
-
-      const newId =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `rep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const matchedNode = matchLandmarkByLocation(validation.data.location);
+      const newId = createReportId();
 
       const newReport: IncidentReport = {
         id: newId,
@@ -772,11 +601,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         return { success: false, error: 'Não é possível ingressar neste grupo.' };
       }
 
-      const occupiedSeats = target.isGroup
-        ? (target.members?.length ?? 0) + (target.isUserJoined ? 1 : 0)
-        : target.isUserJoined
-          ? 2
-          : 1;
+      const occupiedSeats = getCompanionOccupiedSeats(target);
 
       if (
         !target.isUserJoined &&
@@ -847,30 +672,20 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         };
       }
 
-      const originLabel = LANDMARK_LABEL_BY_ID.get(originId) ?? originId.toUpperCase();
-      const destLabel = LANDMARK_LABEL_BY_ID.get(destinationId) ?? destinationId.toUpperCase();
-      const routeLabel = `${originLabel} → ${destLabel}`;
+      const routeLabel = formatRouteLabel(originId, destinationId);
+      const members = buildGroupMembers(
+        stateRef.current.companionMatches,
+        memberIds,
+        womenOnly
+      );
 
-      const rawPeers = stateRef.current.companionMatches.filter((c) => !c.isGroup);
-      const eligiblePool = womenOnly ? rawPeers.filter(isMemberEligibleForWomenOnly) : rawPeers;
-      const selectedPeers = eligiblePool.filter((c) => memberIds.includes(c.id));
-      const fallbackPeer = eligiblePool[0];
-      const finalPeers = selectedPeers.length > 0 ? selectedPeers : fallbackPeer ? [fallbackPeer] : [];
-
-      if (womenOnly && finalPeers.length === 0 && !isBackendActive()) {
+      if (womenOnly && members.length === 0 && !isBackendActive()) {
         haptics.trigger('error');
         return {
           success: false,
           error: 'Nenhuma colega elegível encontrada para o grupo feminino.',
         };
       }
-
-      const members: GroupMember[] = finalPeers.map((peer, index) => ({
-        id: peer.id,
-        name: peer.name,
-        initials: peer.initials,
-        mascotVariant: pickTrioVariant(index),
-      }));
 
       const currentUserId = stateRef.current.userSession?.userId;
       const groupId = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -879,7 +694,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
       const cleanedMeetingPoint = meetingPoint?.trim() || undefined;
       const newGroup: CompanionMatch = {
         id: groupId,
-        name: members.map((m) => m.name.split(' ')[0]).join(', ') || currentUserName,
+        name: buildPeerDisplayName(members, currentUserName),
         initials: title.slice(0, 2).toUpperCase(),
         ufscAffiliation: `${members.length + 1} colegas • ${routeLabel}`,
         isGovBrVerified: true,
@@ -898,29 +713,14 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         ...(maxSeats ? { maxSeats } : {}),
       };
 
-      const welcomeText = `${currentUserName} criou o grupo "${title}" (${routeLabel} • saída ${departureTime}).`;
-      const welcomeResponder = members[0];
-      const welcomeMessages: ChatMessage[] = [
-        {
-          id: createMessageId(),
-          senderId: 'system',
-          senderName: 'Grupo criado',
-          text: welcomeText,
-          timestamp: new Date().toISOString(),
-          isSystem: true,
-        },
-        ...(welcomeResponder && !isBackendActive() && IS_DEMO_ALLOWED
-          ? [
-              {
-                id: createMessageId(),
-                senderId: welcomeResponder.id,
-                senderName: welcomeResponder.name,
-                text: `Oi pessoal! Confirmado para ${departureTime} no trajeto ${routeLabel}.`,
-                timestamp: new Date().toISOString(),
-              },
-            ]
-          : []),
-      ];
+      const { welcomeText, messages: welcomeMessages } = buildGroupWelcomeMessages({
+        creatorName: currentUserName,
+        title,
+        routeLabel,
+        departureTime,
+        welcomeResponder: members[0],
+        includeSimulatedReply: !isBackendActive() && IS_DEMO_ALLOWED,
+      });
 
       updateState((prev) => ({
         ...prev,
@@ -1025,13 +825,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         timestamp: new Date().toISOString(),
       };
 
-      updateState((prev) => ({
-        ...prev,
-        chatMessages: {
-          ...prev.chatMessages,
-          [companionId]: [...(prev.chatMessages[companionId] || []), newMsg],
-        },
-      }));
+      updateState((prev) => appendChatMessage(prev, companionId, newMsg));
 
       broadcastSync({
         type: 'chat-message',
@@ -1051,12 +845,8 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
 
       // Simulação de resposta automática APENAS em testes ou sem backend (nunca em PROD real)
       if ((IS_TEST_ENV || !isBackendActive()) && IS_DEMO_ALLOWED && channelEntity) {
-        const pool =
-          channelEntity.members && channelEntity.members.length > 0
-            ? channelEntity.members.map((m) => ({ id: m.id, name: m.name }))
-            : [{ id: channelEntity.id, name: channelEntity.name }];
         const existingCount = (stateRef.current.chatMessages[companionId] || []).length;
-        const responder = pool[existingCount % pool.length] ?? pool[0];
+        const responder = pickSimulatedResponder(channelEntity, existingCount);
 
         if (responder) {
           setTypingByChannel((prev) => ({
@@ -1064,7 +854,10 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
             [companionId]: [responder.id],
           }));
 
-          const channelRouteLabel = `${LANDMARK_LABEL_BY_ID.get(channelEntity.originId) ?? channelEntity.originId.toUpperCase()} → ${LANDMARK_LABEL_BY_ID.get(channelEntity.destinationId) ?? channelEntity.destinationId.toUpperCase()}`;
+          const channelRouteLabel = formatRouteLabel(
+            channelEntity.originId,
+            channelEntity.destinationId
+          );
 
           const timerId = window.setTimeout(() => {
             const replyMsg: ChatMessage = {
@@ -1079,13 +872,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
               timestamp: new Date().toISOString(),
             };
 
-            updateState((prev) => ({
-              ...prev,
-              chatMessages: {
-                ...prev.chatMessages,
-                [companionId]: [...(prev.chatMessages[companionId] || []), replyMsg],
-              },
-            }));
+            updateState((prev) => appendChatMessage(prev, companionId, replyMsg));
 
             setTypingByChannel((prev) => ({
               ...prev,
@@ -1122,32 +909,9 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
       const reactorId =
         stateRef.current.userSession?.userId ??
         (stateRef.current.userSession ? 'user-current' : 'demo-user');
-      updateState((prev) => {
-        const list = prev.chatMessages[channelId];
-        if (!list) return prev;
-        const updated = list.map((msg) => {
-          if (msg.id !== messageId) return msg;
-          const currentReactions = msg.reactions ?? {};
-          const users = currentReactions[emoji] ?? [];
-          const nextUsers = users.includes(reactorId)
-            ? users.filter((id) => id !== reactorId)
-            : [...users, reactorId];
-          const nextReactions = { ...currentReactions };
-          if (nextUsers.length === 0) {
-            delete nextReactions[emoji];
-          } else {
-            nextReactions[emoji] = nextUsers;
-          }
-          return { ...msg, reactions: nextReactions };
-        });
-        return {
-          ...prev,
-          chatMessages: {
-            ...prev.chatMessages,
-            [channelId]: updated,
-          },
-        };
-      });
+      updateState((prev) =>
+        toggleChatMessageReaction(prev, channelId, messageId, emoji, reactorId)
+      );
       broadcastSync({
         type: 'chat-reaction',
         channelId,
@@ -1197,13 +961,7 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         isSystem: true,
       };
 
-      updateState((prev) => ({
-        ...prev,
-        chatMessages: {
-          ...prev.chatMessages,
-          [channelId]: [...(prev.chatMessages[channelId] || []), checkInMsg],
-        },
-      }));
+      updateState((prev) => appendChatMessage(prev, channelId, checkInMsg));
 
       broadcastSync({
         type: 'chat-message',
@@ -1324,13 +1082,10 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
         try {
           const res = await reportSafetyAbuseRemote(input);
           if (input.targetReportId) {
+            const targetReportId = input.targetReportId;
             updateState((prev) => ({
               ...prev,
-              reports: prev.reports.map((rep) =>
-                rep.id === input.targetReportId
-                  ? { ...rep, reportedAbuseCount: (rep.reportedAbuseCount ?? 0) + 1 }
-                  : rep
-              ),
+              reports: incrementReportAbuseCount(prev.reports, targetReportId),
             }));
           }
           haptics.trigger('success');
@@ -1346,13 +1101,10 @@ export const CampusStoreProvider: React.FC<CampusStoreProviderProps> = ({
       }
 
       if (input.targetReportId) {
+        const targetReportId = input.targetReportId;
         updateState((prev) => ({
           ...prev,
-          reports: prev.reports.map((rep) =>
-            rep.id === input.targetReportId
-              ? { ...rep, reportedAbuseCount: (rep.reportedAbuseCount ?? 0) + 1 }
-              : rep
-          ),
+          reports: incrementReportAbuseCount(prev.reports, targetReportId),
         }));
       }
       haptics.trigger('success');
