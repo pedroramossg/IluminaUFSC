@@ -462,7 +462,7 @@ export const UFSC_EDGES: CampusEdge[] = [
     from: "cce",
     to: "ru",
     distance: 263,
-    baseIllumination: 82,
+    baseIllumination: 52,
     lampPostIds: [],
     waypoints: [
       [-27.600504, -48.521576],
@@ -825,8 +825,8 @@ export const UFSC_EDGES: CampusEdge[] = [
     id: "edge-bu-eps",
     from: "bu",
     to: "eps",
-    distance: 364,
-    baseIllumination: 90,
+    distance: 420,
+    baseIllumination: 92,
     lampPostIds: [],
     waypoints: [
       [-27.599263, -48.519899],
@@ -1121,7 +1121,7 @@ export const UFSC_EDGES: CampusEdge[] = [
     id: "edge-eps-eqa-tunel",
     from: "eps",
     to: "eqa_tunel",
-    distance: 210,
+    distance: 155,
     baseIllumination: 28,
     lampPostIds: ["POSTE-EQA-01"],
     waypoints: [
@@ -1136,8 +1136,8 @@ export const UFSC_EDGES: CampusEdge[] = [
     id: "edge-eqa-tunel-bu",
     from: "eqa_tunel",
     to: "bu",
-    distance: 245,
-    baseIllumination: 58,
+    distance: 175,
+    baseIllumination: 54,
     lampPostIds: [],
     waypoints: [
       [-27.59985, -48.51855],
@@ -1169,7 +1169,7 @@ export const UFSC_EDGES: CampusEdge[] = [
     from: "cds",
     to: "ru",
     distance: 230,
-    baseIllumination: 76,
+    baseIllumination: 80,
     lampPostIds: [],
     waypoints: [
       [-27.60415, -48.52105],
@@ -1225,7 +1225,7 @@ export const UFSC_EDGES: CampusEdge[] = [
     from: "eps",
     to: "cfm",
     distance: 235,
-    baseIllumination: 84,
+    baseIllumination: 46,
     lampPostIds: [],
     waypoints: [
       [-27.600286, -48.517625],
@@ -1280,12 +1280,38 @@ export const UFSC_EDGES: CampusEdge[] = [
     from: "cds",
     to: "elase",
     distance: 240,
-    baseIllumination: 74,
+    baseIllumination: 78,
     lampPostIds: [],
     waypoints: [
       [-27.60415, -48.52105],
       [-27.60438, -48.52025],
       [-27.60465, -48.51915],
+    ],
+  },
+  {
+    id: "edge-ru-cfm-shortcut",
+    from: "ru",
+    to: "cfm",
+    distance: 310,
+    baseIllumination: 38,
+    lampPostIds: [],
+    waypoints: [
+      [-27.602841, -48.52162],
+      [-27.60265, -48.51985],
+      [-27.60195, -48.51865],
+    ],
+  },
+  {
+    id: "edge-cce-eps-shortcut",
+    from: "cce",
+    to: "eps",
+    distance: 435,
+    baseIllumination: 42,
+    lampPostIds: [],
+    waypoints: [
+      [-27.600504, -48.521576],
+      [-27.60045, -48.51965],
+      [-27.600286, -48.517625],
     ],
   },
 ];

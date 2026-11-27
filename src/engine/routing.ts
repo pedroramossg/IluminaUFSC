@@ -150,9 +150,11 @@ function evaluateEdge(
 
   let weight = edge.distance;
   if (mode === 'brightest') {
-    // Darkness factor: higher darkness heavily increases traversal cost
-    const darknessRatio = (100 - effectiveIllumination) / 25;
-    weight = edge.distance * (1 + darknessRatio) + penalty;
+    // Non-linear progressive darkness curve so brightly lit detours win over dark shortcuts
+    const darkness = Math.max(0, 100 - effectiveIllumination);
+    const darknessMultiplier = 1 + darkness / 22 + Math.pow(darkness / 26, 2.2);
+    const burnedExtraPenalty = hasBurnedPost ? 500 : 0;
+    weight = edge.distance * darknessMultiplier + penalty * 2.5 + burnedExtraPenalty;
   }
 
   return {
